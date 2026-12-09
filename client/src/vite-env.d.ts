@@ -1,0 +1,63 @@
+/// <reference types="vite/client" />
+
+interface ThreeGameDiagnostics {
+  frame: number;
+  elapsed: number;
+  score: number;
+  targetScore: number;
+  complete: boolean;
+  player: {
+    position: { x: number; y: number; z: number };
+    speed: number;
+  };
+  renderer: {
+    calls: number;
+    triangles: number;
+    geometries: number;
+    textures: number;
+  };
+  canvas: {
+    clientWidth: number;
+    clientHeight: number;
+    width: number;
+    height: number;
+    dpr: number;
+  };
+  juego?: {
+    fase: string;
+    objetivo: string | null;
+    enMano: string | null;
+    dinero: number;
+    clientes: { id: number; fase: string; mesa: string | null; receta: string }[];
+    stats: Record<string, number>;
+    resenas: number[];
+    estaciones: Record<string, string | null>;
+    zoom: number;
+  };
+}
+
+interface ThreeGameTestHooks {
+  /** Re-seed the game RNG; all gameplay randomness must flow through it. */
+  seed(value: number): void | Promise<void>;
+  /** Acknowledge after setup/assets are ready; throw for unknown states. */
+  setState(name: string): { state: string } | Promise<{ state: string }>;
+  /** Stop simulation/state transitions immediately; keep rendering. Await optional synchronization. */
+  setPausedForScreenshot(paused: boolean): void | Promise<void>;
+  /** Stabilize ambient/idle visuals without requiring an unpaused simulation tick. */
+  setReducedMotion(enabled: boolean): void | Promise<void>;
+  /** Hide debug UI (lil-gui) before capturing. */
+  hideDebugUi(hidden: boolean): void | Promise<void>;
+  /** Solo pruebas: coloca al chef frente a una estación o mesa. */
+  teleportFrente?(id: string): void;
+  /** Solo pruebas: hace entrar a un cliente con una receta concreta. */
+  crearCliente?(recetaId: string): { id: number; mesaId: string | null };
+  /** Solo pruebas: avanza la simulación sin esperar tiempo real. */
+  avanzar?(segundos: number): void;
+  /** Solo pruebas: desactiva las llegadas automáticas de clientes. */
+  pararLlegadas?(): void;
+}
+
+interface Window {
+  __THREE_GAME_DIAGNOSTICS__?: ThreeGameDiagnostics;
+  __THREE_GAME_TEST_HOOKS__?: ThreeGameTestHooks;
+}

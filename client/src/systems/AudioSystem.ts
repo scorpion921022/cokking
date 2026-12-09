@@ -1,0 +1,140 @@
+/**
+ * Efectos sintetizados con Web Audio: sin archivos, cada evento de juego tiene
+ * un sonido corto con algo de variación para que no canse al repetirse.
+ */
+export type Sonido =
+  | 'coger'
+  | 'soltar'
+  | 'emplatar'
+  | 'cortar'
+  | 'cortado'
+  | 'fregar'
+  | 'listo'
+  | 'quemado'
+  | 'fuego'
+  | 'servir'
+  | 'monedas'
+  | 'enfado'
+  | 'error'
+  | 'campana';
+
+export class AudioSystem {
+  private ctx: AudioContext | null = null;
+  private maestro: GainNode | null = null;
+  private ultimoCorte = 0;
+  silenciado = false;
+
+  constructor() {
+    const desbloquear = () => {
+      void this.desbloquear();
+      window.removeEventListener('pointerdown', desbloquear);
+      window.removeEventListener('keydown', desbloquear);
+    };
+    window.addEventListener('pointerdown', desbloquear);
+    window.addEventListener('keydown', desbloquear);
+  }
+
+  async desbloquear(): Promise<void> {
+    if (this.ctx) return;
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    this.ctx = new Ctx();
+    this.maestro = this.ctx.createGain();
+    this.maestro.gain.value = 0.6;
+    this.maestro.connect(this.ctx.destination);
+    await this.ctx.resume();
+  }
+
+  tocar(s: Sonido): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.maestro || ctx.state !== 'running' || this.silenciado) return;
+    const t = ctx.currentTime;
+    const v = 1 + (Math.random() - 0.5) * 0.12; // variación cosmética, no afecta al juego
+    switch (s) {
+      case 'coger':
+        this.tono('triangle', 420 * v, 620 * v, 0.08, 0.09, t);
+        break;
+      case 'soltar':
+        this.tono('triangle', 360 * v, 240 * v, 0.07, 0.08, t);
+        break;
+      case 'emplatar':
+        this.tono('sine', 660 * v, 880 * v, 0.1, 0.08, t);
+        break;
+      case 'cortar':
+        if (t - this.ultimoCorte < 0.13) return;
+        this.ultimoCorte = t;
+        this.ruido(0.05, 2400 * v, 0.12, t);
+        break;
+      case 'cortado':
+        this.tono('square', 520, 780, 0.1, 0.05, t);
+        break;
+      case 'fregar':
+        if (t - this.ultimoCorte < 0.2) return;
+        this.ultimoCorte = t;
+        this.ruido(0.18, 900 * v, 0.05, t);
+        break;
+      case 'listo':
+        this.tono('sine', 880, 880, 0.12, 0.09, t);
+        this.tono('sine', 1320, 1320, 0.16, 0.08, t + 0.1);
+        break;
+      case 'quemado':
+        this.tono('sawtooth', 300, 180, 0.3, 0.06, t);
+        break;
+      case 'fuego':
+        for (let i = 0; i < 3; i += 1) this.tono('square', 880, 660, 0.15, 0.07, t + i * 0.22);
+        break;
+      case 'servir':
+        this.tono('triangle', 523, 784, 0.18, 0.1, t);
+        break;
+      case 'monedas':
+        this.tono('square', 1046, 1046, 0.06, 0.05, t);
+        this.tono('square', 1568, 1568, 0.12, 0.05, t + 0.07);
+        break;
+      case 'enfado':
+        this.tono('sawtooth', 220, 110, 0.35, 0.07, t);
+        break;
+      case 'error':
+        this.tono('square', 180, 160, 0.09, 0.04, t);
+        break;
+      case 'campana':
+        this.tono('sine', 1760, 1700, 0.5, 0.08, t);
+        break;
+    }
+  }
+
+  private tono(tipo: OscillatorType, desde: number, hasta: number, dur: number, vol: number, t: number): void {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = tipo;
+    o.frequency.setValueAtTime(desde, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, hasta), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.maestro!);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  private ruido(dur: number, frecuencia: number, vol: number, t: number): void {
+    const ctx = this.ctx!;
+    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
+    const datos = buffer.getChannelData(0);
+    for (let i = 0; i < datos.length; i += 1) datos[i] = (Math.random() * 2 - 1) * (1 - i / datos.length);
+    const fuente = ctx.createBufferSource();
+    fuente.buffer = buffer;
+    const filtro = ctx.createBiquadFilter();
+    filtro.type = 'bandpass';
+    filtro.frequency.value = frecuencia;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    fuente.connect(filtro).connect(g).connect(this.maestro!);
+    fuente.start(t);
+  }
+
+  dispose(): void {
+    void this.ctx?.close();
+    this.ctx = null;
+  }
+}

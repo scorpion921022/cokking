@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1c2a33" />
+    <link rel="icon" href="data:," />
+    <title>Fogones Online · Prototipo</title>
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="game-canvas" tabindex="0" aria-label="Cocina del restaurante"></canvas>
+      <div id="overlay" aria-hidden="true"></div>
+
+      <section id="hud-izquierda" aria-live="polite">
+        <div class="placa placa-reloj">
+          <span class="placa-titulo">Jornada 1 · Servicio</span>
+          <strong id="hud-reloj">4:00</strong>
+          <div class="reloj-barra"><i id="hud-reloj-barra"></i></div>
+        </div>
+        <div class="placa">
+          <span class="placa-titulo">Caja</span>
+          <strong id="hud-caja">0 €</strong>
+        </div>
+        <div class="placa">
+          <span class="placa-titulo">Reputación</span>
+          <strong id="hud-reputacion"><small>Sin reseñas</small></strong>
+        </div>
+      </section>
+
+      <section id="tickets" aria-label="Pedidos"></section>
+      <div id="avisos" aria-live="polite"></div>
+
+      <section id="hud-abajo">
+        <div id="hud-mano">Manos libres</div>
+        <div id="hud-pista"></div>
+      </section>
+
+      <div id="touch-controls" aria-hidden="true">
+        <div id="touch-stick"><div id="touch-knob"></div></div>
+        <div class="botones-accion">
+          <button id="boton-usar" type="button">Usar</button>
+          <button id="boton-coger" type="button">Coger</button>
+        </div>
+      </div>
+
+      <section id="pantalla-inicio" class="pantalla">
+        <div class="tarjeta">
+          <p class="sobretitulo">Prototipo · Fase 0</p>
+          <h1>Fogones Online</h1>
+          <p class="lema">Abre tu primer local: cocina, sirve y cobra antes de que los clientes pierdan la paciencia.</p>
+          <div class="recetas">
+            <div><strong>Ensalada</strong><span>lechuga cortada + tomate cortado</span></div>
+            <div><strong>Hamburguesa</strong><span>pan + carne a la plancha + lechuga cortada</span></div>
+          </div>
+          <ul class="controles">
+            <li><kbd>WASD</kbd> moverse</li>
+            <li><kbd>E</kbd> coger / soltar / servir</li>
+            <li><kbd>Espacio</kbd> mantener: cortar, fregar, apagar</li>
+            <li><kbd>Shift</kbd> correr</li>
+            <li><kbd>R</kbd> girar cámara · <kbd>rueda</kbd> zoom</li>
+          </ul>
+          <button id="boton-empezar" type="button" class="boton-principal">Abrir el restaurante</button>
+        </div>
+      </section>
+
+      <section id="pantalla-resumen" class="pantalla" hidden>
+        <div class="tarjeta">
+          <p class="sobretitulo">Cierre del día</p>
+          <h2>Resumen de la jornada</h2>
+          <div id="resumen-cuerpo"></div>
+          <button id="boton-reiniciar" type="button" class="boton-principal">Otra jornada</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "sala": { "minX": -6.5, "maxX": 6.5, "minZ": -4.5, "maxZ": 4.5, "puertaMinX": 4.6, "puertaMaxX": 6.2 },
+  "puerta": { "x": 5.4, "z": 5.6 },
+  "pasilloClientesZ": 4.0,
+  "inicioJugador": { "x": 0, "z": -2.5 },
+  "estaciones": [
+    { "id": "nevera-carne", "tipo": "dispensador", "ingrediente": "carne", "x": -6, "z": -4 },
+    { "id": "nevera-tomate", "tipo": "dispensador", "ingrediente": "tomate", "x": -5, "z": -4 },
+    { "id": "nevera-lechuga", "tipo": "dispensador", "ingrediente": "lechuga", "x": -4, "z": -4 },
+    { "id": "despensa-pan", "tipo": "dispensador", "ingrediente": "pan", "x": -3, "z": -4 },
+    { "id": "encimera-1", "tipo": "encimera", "x": -2, "z": -4 },
+    { "id": "tabla-1", "tipo": "tabla", "x": -1, "z": -4 },
+    { "id": "tabla-2", "tipo": "tabla", "x": 0, "z": -4 },
+    { "id": "encimera-2", "tipo": "encimera", "x": 1, "z": -4 },
+    { "id": "plancha-1", "tipo": "plancha", "x": 2, "z": -4 },
+    { "id": "plancha-2", "tipo": "plancha", "x": 3, "z": -4 },
+    { "id": "encimera-3", "tipo": "encimera", "x": 4, "z": -4 },
+    { "id": "fregadero", "tipo": "fregadero", "x": 5, "z": -4 },
+    { "id": "platos", "tipo": "platos", "x": 6, "z": -4 },
+    { "id": "extintor", "tipo": "extintor", "x": -6.15, "z": -2 },
+    { "id": "encimera-4", "tipo": "encimera", "x": -3, "z": -1 },
+    { "id": "encimera-5", "tipo": "encimera", "x": -2, "z": -1 },
+    { "id": "encimera-6", "tipo": "encimera", "x": -1, "z": -1 },
+    { "id": "pase-1", "tipo": "pase", "x": 0, "z": -1 },
+    { "id": "pase-2", "tipo": "pase", "x": 1, "z": -1 },
+    { "id": "encimera-7", "tipo": "encimera", "x": 2, "z": -1 },
+    { "id": "basura", "tipo": "basura", "x": 3, "z": -1 }
+  ],
+  "mesas": [
+    { "id": "mesa-1", "x": -4.5, "z": 2.5 },
+    { "id": "mesa-2", "x": -1.5, "z": 2.5 },
+    { "id": "mesa-3", "x": 1.5, "z": 2.5 }
+  ]
+}

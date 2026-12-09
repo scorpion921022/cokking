@@ -1,0 +1,76 @@
+import * as THREE from 'three';
+
+/** Distancias de los 3 niveles de zoom (GDD sección 4). */
+const ZOOMS = [11, 14.5, 18.5];
+/** Inclinación ~50° mirando hacia abajo. */
+const PITCH = THREE.MathUtils.degToRad(52);
+
+/**
+ * Cámara tres cuartos: sigue suavemente al chef sin perder de vista el local,
+ * gira en pasos de 90° y tiene 3 niveles de zoom.
+ */
+export class CameraRig {
+  private yawObjetivo = 0;
+  private yaw = 0;
+  private zoomIndice = 1;
+  private distancia = ZOOMS[1];
+  private readonly foco = new THREE.Vector3();
+  private readonly focoObjetivo = new THREE.Vector3();
+  private readonly centroLocal = new THREE.Vector3(0, 0, 0);
+
+  constructor(private readonly camara: THREE.PerspectiveCamera) {}
+
+  /** Ángulo actual de la cámara alrededor del eje Y (para mover relativo a pantalla). */
+  get angulo(): number {
+    return this.yaw;
+  }
+
+  get nivelZoom(): number {
+    return this.zoomIndice;
+  }
+
+  girar(pasos: number): void {
+    this.yawObjetivo += pasos * (Math.PI / 2);
+  }
+
+  zoom(pasos: number): void {
+    this.zoomIndice = THREE.MathUtils.clamp(this.zoomIndice + pasos, 0, ZOOMS.length - 1);
+  }
+
+  snap(objetivo: THREE.Vector3): void {
+    this.yaw = this.yawObjetivo;
+    this.distancia = ZOOMS[this.zoomIndice];
+    this.calcularFoco(objetivo);
+    this.foco.copy(this.focoObjetivo);
+    this.aplicar();
+  }
+
+  update(dt: number, objetivo: THREE.Vector3, reducirMovimiento: boolean): void {
+    const k = reducirMovimiento ? 1 : 1 - Math.exp(-dt * 6);
+    this.yaw += (this.yawObjetivo - this.yaw) * (reducirMovimiento ? 1 : 1 - Math.exp(-dt * 9));
+    this.distancia += (ZOOMS[this.zoomIndice] - this.distancia) * k;
+    this.calcularFoco(objetivo);
+    this.foco.lerp(this.focoObjetivo, k);
+    this.aplicar();
+  }
+
+  private calcularFoco(objetivo: THREE.Vector3): void {
+    // Con zoom cercano sigue más al chef; alejado, encuadra todo el local.
+    const seguir = [0.75, 0.45, 0.15][this.zoomIndice];
+    this.focoObjetivo.copy(this.centroLocal).lerp(objetivo, seguir);
+    this.focoObjetivo.y = 0.6;
+  }
+
+  private aplicar(): void {
+    // En pantallas verticales se aleja para que quepa el ancho del local.
+    const ajuste = THREE.MathUtils.clamp(1.4 / Math.max(0.1, this.camara.aspect), 1, 1.8);
+    const distancia = this.distancia * ajuste;
+    const horizontal = Math.cos(PITCH) * distancia;
+    this.camara.position.set(
+      this.foco.x + Math.sin(this.yaw) * horizontal,
+      this.foco.y + Math.sin(PITCH) * distancia,
+      this.foco.z + Math.cos(this.yaw) * horizontal,
+    );
+    this.camara.lookAt(this.foco);
+  }
+}

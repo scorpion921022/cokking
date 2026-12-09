@@ -1,0 +1,62 @@
+{
+  "jornada": {
+    "duracionSegundos": 240,
+    "primerClienteSegundos": 4,
+    "intervaloClienteInicial": 22,
+    "intervaloClienteFinal": 10,
+    "variacionIntervalo": 0.25
+  },
+  "jugador": {
+    "velocidad": 4.2,
+    "multiplicadorCorrer": 1.45,
+    "aceleracion": 16,
+    "alcance": 1.15
+  },
+  "estaciones": {
+    "segundosCortar": 1.8,
+    "segundosFregar": 2.2,
+    "segundosApagarFuego": 2.5,
+    "segundosCoccion": 8,
+    "segundosHastaQuemar": 7,
+    "segundosHastaFuego": 6,
+    "platosLimpiosIniciales": 3
+  },
+  "clientes": {
+    "velocidadAndar": 1.7,
+    "segundosComiendo": 6,
+    "paciencia": {
+      "cola": 30,
+      "pedir": 35,
+      "comida": 95,
+      "cuenta": 30
+    },
+    "propinaMaxima": 0.3
+  },
+  "calidad": {
+    "penalizacionQuemado": 45,
+    "segundosObjetivoPorPaso": 14,
+    "penalizacionPorSegundoTarde": 0.8,
+    "penalizacionTardeMaxima": 40
+  },
+  "recetas": [
+    {
+      "id": "ensalada",
+      "nombre": "Ensalada",
+      "precio": 8,
+      "componentes": [
+        { "tipo": "lechuga", "estado": "cortado" },
+        { "tipo": "tomate", "estado": "cortado" }
+      ]
+    },
+    {
+      "id": "hamburguesa",
+      "nombre": "Hamburguesa",
+      "precio": 14,
+      "componentes": [
+        { "tipo": "pan", "estado": "crudo" },
+        { "tipo": "carne", "estado": "cocinado" },
+        { "tipo": "lechuga", "estado": "cortado" }
+      ]
+    }
+  ]
+}

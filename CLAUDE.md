@@ -16,6 +16,10 @@ Hay 108 skills en `.claude/skills/` (ver `.claude/skills-licenses/README.md`). �
 - UI/HUD: `threejs-game-ui-designer`, `design-glass-game-hud`.
 - Rendimiento, pruebas y lanzamiento: `optimize-threejs-games`, `threejs-performance`, `test-playable-web-games`, `threejs-qa-release`, `ship-web-games`, `build-mobile-threejs-games`.
 
+## Comandos (en `client/`)
+- `npm run dev` · `npm run test:sim` · `npm run build` · `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`
+- Las reglas viven en `src/sim` (sin Three.js) y tienen pruebas en `src/sim/Restaurant.test.ts`; cualquier cambio de reglas va con su prueba.
+
 ## Convenciones
 - Textos del juego y documentación en español.
 - Se construye por fases jugables (sección 17 del GDD): no se pasa a la siguiente sin probar la anterior.
