@@ -1,0 +1,13 @@
+# Blueprint de Render (https://render.com/docs/blueprint-spec).
+# Hoy (fases 0–2, un jugador) el juego es un sitio estático: Render lo compila y lo sirve gratis.
+# Desde la fase 3 se añadirá un servicio web de Node (servidor de juego con WebSocket).
+services:
+  - type: web
+    runtime: static
+    name: fogones-online
+    rootDir: client
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
