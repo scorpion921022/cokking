@@ -201,7 +201,7 @@ export type Receta = {
   coste?: number;
 };
 
-export type RolEmpleado = 'camarero' | 'ayudante' | 'friegaplatos';
+export type RolEmpleado = 'camarero' | 'cocinero' | 'ayudante' | 'friegaplatos';
 
 /** Empleado bot contratado (se guarda en la partida). */
 export type Empleado = {

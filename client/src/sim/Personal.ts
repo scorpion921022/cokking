@@ -1,8 +1,14 @@
 import { procesoDeCorte, recetaDelPlato } from './items';
 import type { Actor, Restaurant } from './Restaurant';
-import type { Empleado, Estacion, Mesa, Objeto, RolEmpleado } from './types';
+import type { Empleado, Estacion, Mesa, Objeto, Plato, Proceso, RolEmpleado } from './types';
 
 export type Punto = { x: number; z: number };
+
+/** Distancia a la que un empleado se para si tiene a alguien delante. */
+const DISTANCIA_PASO = 0.7;
+const ANCHO_PASO = 0.5;
+/** Segundos que espera antes de pasar igualmente (nadie se queda atascado). */
+const ESPERA_MAXIMA = 2;
 
 /** Un paso de un plan: ir a un sitio y hacer algo allí. */
 type Paso = {
@@ -24,9 +30,11 @@ export type Bot = Actor & {
   rumbo: number;
   ruta: Punto[];
   plan: Paso[];
-  /** Mesa, estación o plato que este bot se ha reservado. */
-  reserva: string | null;
+  /** Mesas, estaciones o tareas que este bot se ha reservado. */
+  reservas: string[];
   espera: number;
+  /** Segundos parado porque alguien le cierra el paso. */
+  bloqueo: number;
   trabajando: boolean;
   andando: boolean;
   texto: string;
@@ -62,8 +70,9 @@ export class Plantilla {
         rumbo: 0,
         ruta: [],
         plan: [],
-        reserva: null,
+        reservas: [],
         espera: 0,
+        bloqueo: 0,
         trabajando: false,
         andando: false,
         texto: '',
@@ -114,20 +123,20 @@ export class Plantilla {
     const otro = b.plan[0];
     if (otro) this.ir(b, otro);
     else {
-      b.reserva = null;
+      b.reservas = [];
       b.texto = '';
     }
   }
 
   private abortar(b: Bot): void {
     b.plan = [];
-    b.reserva = null;
+    b.reservas = [];
     b.texto = '';
   }
 
-  private empezar(b: Bot, plan: Paso[], reserva: string | null): void {
+  private empezar(b: Bot, plan: Paso[], reserva: string | string[] | null): void {
     b.plan = plan;
-    b.reserva = reserva;
+    b.reservas = reserva === null ? [] : Array.isArray(reserva) ? reserva : [reserva];
     this.ir(b, plan[0]);
   }
 
@@ -151,7 +160,39 @@ export class Plantilla {
     if (mejor) b.rumbo = Math.atan2(mejor.x - b.x, mejor.z - b.z);
   }
 
+  /**
+   * ¿Hay alguien justo delante? Cede el paso a los jugadores y a los empleados
+   * anteriores de la lista (así dos bots nunca se esperan el uno al otro).
+   * Si lleva demasiado rato parado, pasa igualmente para no atascarse.
+   */
+  private cerrado(b: Bot, dx: number, dz: number): boolean {
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1e-6) return false;
+    const ux = dx / dist;
+    const uz = dz / dist;
+    const otros = [...this.r.jugadores, ...this.bots.slice(0, this.bots.indexOf(b)).filter((o) => o.andando || o.plan.length)];
+    for (const o of otros) {
+      const ox = o.x - b.x;
+      const oz = o.z - b.z;
+      const delante = ox * ux + oz * uz;
+      if (delante <= 0 || delante > DISTANCIA_PASO) continue;
+      const lateral = Math.abs(ox * uz - oz * ux);
+      if (lateral < ANCHO_PASO) return true;
+    }
+    return false;
+  }
+
   private andar(b: Bot, dt: number): void {
+    const d0 = b.ruta[0];
+    if (d0 && this.cerrado(b, d0.x - b.x, d0.z - b.z)) {
+      b.bloqueo += dt;
+      if (b.bloqueo < ESPERA_MAXIMA) {
+        b.andando = false;
+        return;
+      }
+    } else {
+      b.bloqueo = 0;
+    }
     let paso = this.r.balance.personal.velocidadAndar * b.empleado.velocidad * dt;
     while (b.ruta.length > 0 && paso > 0) {
       const d = b.ruta[0];
@@ -217,7 +258,7 @@ export class Plantilla {
   // Decisiones
 
   private reservado(id: string, b: Bot): boolean {
-    return this.bots.some((o) => o !== b && o.reserva === id);
+    return this.bots.some((o) => o !== b && o.reservas.includes(id));
   }
 
   private planificar(b: Bot): void {
@@ -228,7 +269,9 @@ export class Plantilla {
     const plan =
       b.empleado.rol === 'camarero'
         ? this.planCamarero(b)
-        : b.empleado.rol === 'ayudante'
+        : b.empleado.rol === 'cocinero'
+          ? (this.planCocinar(b) ?? this.planCortar(b))
+          : b.empleado.rol === 'ayudante'
           ? (this.planCortar(b) ?? this.planFregar(b))
           : this.planFregar(b);
     if (plan) return;
@@ -300,7 +343,7 @@ export class Plantilla {
     if (maquina && bebidas.length) {
       for (const c of r.clientes) {
         if (c.fase !== 'esperandoComida' || !c.mesaId) continue;
-        const ya = this.bots.filter((o) => o !== b && o.reserva === `bebida-${c.id}`).length;
+        const ya = this.bots.filter((o) => o !== b && o.reservas.includes(`bebida-${c.id}`)).length;
         const pendiente = r
           .pendientes(c)
           .map((id) => r.receta(id))
@@ -336,6 +379,123 @@ export class Plantilla {
         ],
         sucia.id,
       );
+      return true;
+    }
+    return false;
+  }
+
+  /** Platos que faltan por preparar: pedidos pendientes menos lo que ya está hecho o en marcha. */
+  porPreparar(b: Bot): string[] {
+    const r = this.r;
+    const faltan: string[] = [];
+    for (const c of r.clientes) {
+      if (c.fase !== 'esperandoComida') continue;
+      for (const id of r.pendientes(c)) if (!r.receta(id).bebida) faltan.push(id);
+    }
+    const quitar = (id: string | undefined) => {
+      const i = id ? faltan.indexOf(id) : -1;
+      if (i >= 0) faltan.splice(i, 1);
+    };
+    const platos: Plato[] = [];
+    for (const e of r.estaciones) if (e.objeto?.clase === 'plato') platos.push(e.objeto);
+    if (r.jugador.mano?.clase === 'plato') platos.push(r.jugador.mano);
+    for (const o of this.bots) if (o.mano?.clase === 'plato') platos.push(o.mano);
+    for (const p of platos) quitar(recetaDelPlato(p, r.recetas)?.id);
+    for (const o of this.bots) {
+      if (o === b) continue;
+      for (const res of o.reservas) if (res.startsWith('cocina:')) quitar(res.slice(7));
+    }
+    return faltan;
+  }
+
+  /** Procesos para llevar un ingrediente de crudo al estado pedido (p. ej. papa: cortar y freír). */
+  private cadena(tipo: string, estado: string): Proceso[] | null {
+    const r = this.r;
+    const camino: Proceso[] = [];
+    let actual = estado;
+    for (let i = 0; i < 4 && actual !== 'crudo'; i += 1) {
+      const p = r.procesos.find((x) => x.tipo === tipo && x.a === actual);
+      if (!p) return null;
+      camino.unshift(p);
+      actual = p.de;
+    }
+    return actual === 'crudo' ? camino : null;
+  }
+
+  /** Cocinero: prepara entero un plato pedido y lo deja en el pase. */
+  private planCocinar(b: Bot): boolean {
+    const r = this.r;
+    const libre = (e: Estacion) => !e.objeto && !e.enLlamas && !this.reservado(e.id, b);
+    const platos = r.estaciones.find((e) => e.tipo === 'platos');
+    const pase = r.estaciones.find((e) => e.tipo === 'pase' && libre(e));
+    if (!platos || platos.pila <= 0 || !pase) return false;
+
+    for (const recetaId of this.porPreparar(b)) {
+      const receta = r.receta(recetaId);
+      // ¿Hay stock y estaciones para todo?
+      const necesita = new Map<string, number>();
+      for (const c of receta.componentes) necesita.set(c.tipo, (necesita.get(c.tipo) ?? 0) + 1);
+      if ([...necesita].some(([tipo, n]) => r.ctx.inventario.cantidad(tipo as never) < n)) continue;
+      const cadenas = receta.componentes.map((c) => this.cadena(c.tipo, c.estado));
+      if (cadenas.some((x) => x === null)) continue;
+      const estaciones = new Map<string, Estacion>();
+      let falta = false;
+      for (const p of cadenas.flat() as Proceso[]) {
+        if (estaciones.has(p.estacion)) continue;
+        const e = r.estaciones.find((x) => x.tipo === p.estacion && libre(x));
+        if (!e) {
+          falta = true;
+          break;
+        }
+        estaciones.set(p.estacion, e);
+      }
+      if (falta) continue;
+
+      const nombre = receta.nombre.toLowerCase();
+      const texto = `Cocinando ${nombre}`;
+      const plan: Paso[] = [
+        { destino: this.frenteEstacion(platos, 'cocina'), texto, hacer: () => (r.interactuar(platos.id), b.mano?.clase === 'plato') },
+        { destino: this.frenteEstacion(pase, 'cocina'), texto, hacer: () => (r.interactuar(pase.id), b.mano === null) },
+      ];
+      // Primero lo que tarda más en el fuego.
+      const orden = receta.componentes
+        .map((c, i) => ({ c, cadena: cadenas[i]! }))
+        .sort((x, y) => y.cadena.reduce((t, p) => t + p.segundos, 0) - x.cadena.reduce((t, p) => t + p.segundos, 0));
+      for (const { c, cadena } of orden) {
+        const dispensador = r.estaciones.find((e) => e.tipo === 'dispensador' && e.ingredientes.includes(c.tipo as never));
+        if (!dispensador) {
+          falta = true;
+          break;
+        }
+        const indice = dispensador.ingredientes.indexOf(c.tipo as never);
+        plan.push({
+          destino: this.frenteEstacion(dispensador, 'cocina'),
+          texto,
+          hacer: () => (r.tomarDe(dispensador.id, indice), b.mano?.clase === 'ingrediente' && b.mano.tipo === c.tipo),
+        });
+        for (const p of cadena) {
+          const e = estaciones.get(p.estacion)!;
+          const donde = this.frenteEstacion(e, 'cocina');
+          plan.push({ destino: donde, texto, hacer: () => (r.interactuar(e.id), b.mano === null && e.objeto !== null) });
+          if (p.manual) {
+            plan.push({ destino: donde, texto: `Cortando ${c.tipo}`, mantener: (dt) => r.usar(e.id, dt) });
+          } else {
+            plan.push({
+              destino: donde,
+              texto,
+              mantener: () => e.objeto?.clase === 'ingrediente' && e.objeto.estado === p.de && !e.enLlamas,
+            });
+          }
+          plan.push({
+            destino: donde,
+            texto,
+            hacer: () => (r.interactuar(e.id), b.mano?.clase === 'ingrediente' && b.mano.estado === p.a),
+          });
+        }
+        plan.push({ destino: this.frenteEstacion(pase, 'cocina'), texto, hacer: () => (r.interactuar(pase.id), b.mano === null) });
+      }
+      if (falta) continue;
+      this.empezar(b, plan, [`cocina:${recetaId}`, pase.id, ...[...estaciones.values()].map((e) => e.id)]);
       return true;
     }
     return false;

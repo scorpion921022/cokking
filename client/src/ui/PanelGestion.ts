@@ -84,6 +84,9 @@ export class PanelGestion {
       case 'decoracion':
         this.resultado(p.comprarDecoracion(valor), 'Decoración colocada');
         break;
+      case 'editar':
+        this.editar?.();
+        break;
       case 'ampliar':
         this.resultado(p.ampliar(), '¡Local ampliado!');
         break;
@@ -110,6 +113,9 @@ export class PanelGestion {
       this.exito?.(exito);
     }
   }
+
+  /** Entrar en el modo edición del local (lo pone Game). */
+  editar?: () => void;
 
   /** Aviso positivo (lo pone Game). */
   exito?: (texto: string) => void;
@@ -278,6 +284,8 @@ export class PanelGestion {
     return `${this.avisoGestion(p, `Ambiente: ${p.ambiente} punto${p.ambiente === 1 ? '' : 's'}. El ambiente hace a los clientes más pacientes y generosos, y los gourmets lo exigen.`)}
       <h3>Equipamiento</h3><ul class="lista-menu lista-gestion">${mejoras}</ul>
       <h3>Ambiente y decoración</h3><ul class="lista-menu lista-gestion">${deco}</ul>
+      <h3>Distribución</h3><ul class="lista-menu lista-gestion"><li><div class="plato-info"><strong>Mover mesas y decoración</strong><span class="detalle">Arrastra con el ratón o el dedo; las piezas encajan en una rejilla. Gratis.</span></div>
+        <button type="button" data-accion="editar" ${abierto ? '' : 'disabled'}>Editar</button></li></ul>
       <h3>Ampliar el local</h3><ul class="lista-menu lista-gestion">${ampliar}</ul>`;
   }
 

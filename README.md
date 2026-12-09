@@ -10,10 +10,11 @@ Sobre la partida de varios días de la fase 1, el restaurante ahora **crece**. T
 
 - **Licencias**: se empieza con ensalada y sándwich; comida rápida, pasta, criolla, refrescos, cerveza y vino se compran (algunas piden reputación).
 - **Bebidas**: máquina de bebidas en la cocina (`1`–`5` para elegir); los clientes piden bebida con la comida.
-- **Personal bot**: camarero, ayudante de cocina y friegaplatos con velocidad, destreza y salario diario. Trabajan solos con las mismas reglas que el chef.
+- **Personal bot**: camarero, cocinero, ayudante de cocina y friegaplatos con velocidad, destreza y salario diario. Trabajan solos con las mismas reglas que el chef: el cocinero prepara entero lo que piden los clientes y lo deja en el pase. Te ceden el paso y no los atraviesas.
 - **Mejoras**: cuchillos, fogones, fregadero (hasta lavavajillas), neveras y mobiliario.
 - **Ambiente**: plantas, cuadros, lámparas y música. Los clientes son más pacientes y generosos, y los gourmets lo exigen.
-- **Ampliación**: el local mediano abre la pared al local de al lado con 4 mesas más.
+- **Ampliación**: el local mediano abre la pared al local de al lado con 4 mesas más. El zoom más lejano encuadra el local entero.
+- **Modo edición**: en la preparación (Gestión → Local → Editar) se arrastran mesas, plantas y altavoz con el ratón o el dedo, con rejilla y aviso si algo no cabe.
 
 Diseño: [`docs/fase-2-diseno.md`](docs/fase-2-diseno.md) · fases anteriores: [`fase-1`](docs/fase-1-diseno.md), [`fase-0`](docs/fase-0-diseno.md).
 
@@ -21,7 +22,9 @@ Diseño: [`docs/fase-2-diseno.md`](docs/fase-2-diseno.md) · fases anteriores: [
 |---|---|---|
 | ![Licencias](docs/capturas/fase2-licencias.png) | ![Personal](docs/capturas/fase2-personal.png) | ![Local](docs/capturas/fase2-local.png) |
 
-![Comedor decorado](docs/capturas/fase2-decorado.png)
+| Comedor decorado | Modo edición |
+|---|---|
+| ![Comedor decorado](docs/capturas/fase2-decorado.png) | ![Modo edición](docs/capturas/fase2-edicion.png) |
 
 ### Lo de la fase 1 (sigue igual)
 
@@ -48,8 +51,11 @@ npm install
 npm run dev        # http://127.0.0.1:5188  (añade ?debug para ajustar valores en vivo)
 npm run test:sim   # reglas de la simulación (Vitest)
 npm run build      # tipos + build de producción
-npx playwright test --trace off   # pruebas en navegador (partida real con teclado)
+npx playwright test --trace off   # pruebas en navegador (teclado en escritorio, táctil en móvil)
+npm run lan        # compila y sirve el juego a toda la red local: http://IP-de-este-equipo:5188
 ```
+
+El juego no necesita internet para jugar: tras el `npm install` inicial todo se sirve desde Node en tu red local (sin CDN ni fuentes externas). El multijugador de la fase 3 seguirá esta regla.
 
 Si el navegador de Playwright ya está instalado en otra ruta, pásala con `PW_CHROMIUM_PATH=/ruta/a/chrome`.
 

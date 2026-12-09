@@ -46,6 +46,8 @@ interface ThreeGameDiagnostics {
     ampliado: boolean;
     personal: { id: string; rol: string; x: number; z: number; texto: string; mano: string | null }[];
     mesas: number;
+    editando: boolean;
+    piezas: { id: string; x: number; z: number; movible: boolean }[];
   };
 }
 
@@ -66,6 +68,7 @@ interface ThreeGameTestHooks {
   crearCliente?(recetas: string | string[], tipo?: string): { id: number; mesaId: string | null };
   /** Solo pruebas: termina el servicio y la gracia y muestra el cierre. */
   terminarDia?(): void;
+  pantalla?(x: number, z: number): { x: number; y: number };
   /** Solo pruebas: avanza la simulación sin esperar tiempo real. */
   avanzar?(segundos: number): void;
   /** Solo pruebas: desactiva las llegadas automáticas de clientes. */

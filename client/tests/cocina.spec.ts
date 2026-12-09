@@ -214,3 +214,38 @@ test('la partida se guarda al cerrar el día y se puede continuar', async ({ pag
   await expect.poll(async () => (await juego(page)).dia).toBe(2);
   expect((await juego(page)).dinero).toBe(caja);
 });
+
+test('modo edición: arrastrar una mesa con el ratón, con aviso si no cabe', async ({ page }) => {
+  await page.goto('/?pruebas');
+  await page.locator('#boton-empezar').click();
+  await page.keyboard.press('Tab');
+  await page.locator('.panel-pestanas [data-valor="local"]').click();
+  await page.locator('[data-accion="editar"]').click();
+  await expect(page.locator('#edicion')).toBeVisible();
+  await page.waitForTimeout(800);
+  const reloj = await page.locator('#hud-reloj').textContent();
+
+  const pantalla = (x: number, z: number) => page.evaluate(([x, z]) => window.__THREE_GAME_TEST_HOOKS__!.pantalla!(x, z), [x, z]);
+  const arrastrar = async (de: [number, number], a: [number, number]) => {
+    const p = await pantalla(...de);
+    const q = await pantalla(...a);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(q.x, q.y, { steps: 8 });
+    await page.mouse.up();
+  };
+  const mesa = async (id: string) => (await juego(page)).piezas.find((p) => p.id === id);
+
+  // Pegada a otra mesa no cabe: vuelve a su sitio y dice por qué.
+  await arrastrar([-4.5, 2.5], [-2.75, 2.5]);
+  await expect(page.locator('#edicion-texto')).toHaveText('Demasiado cerca de otra mesa');
+  expect(await mesa('mesa-1')).toMatchObject({ x: -4.5, z: 2.5 });
+
+  await arrastrar([-4.5, 2.5], [-5.25, 2.25]);
+  await expect.poll(() => mesa('mesa-1')).toMatchObject({ x: -5.25, z: 2.25 });
+
+  // Esc termina; el reloj de preparación no ha corrido mientras se editaba.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#edicion')).toBeHidden();
+  await expect(page.locator('#hud-reloj')).toHaveText(reloj!);
+});

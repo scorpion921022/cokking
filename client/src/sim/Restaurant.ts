@@ -1,3 +1,4 @@
+import { posicionMesa, type Colocacion } from './Colocacion';
 import type { Inventario } from './Inventario';
 import { Plantilla } from './Personal';
 import {
@@ -64,6 +65,8 @@ export type ContextoJornada = {
   mods?: Modificadores;
   ampliado?: boolean;
   personal?: Empleado[];
+  /** Mesas movidas en el modo edición. */
+  colocacion?: Colocacion;
 };
 
 /** Quien tiene las manos: el jugador o un empleado bot. */
@@ -99,6 +102,8 @@ export class Restaurant {
   readonly mesas: Mesa[] = [];
   readonly plantilla: Plantilla;
   readonly jugador: Actor = { mano: null };
+  /** Posición de los jugadores en el local (la pone la vista): los empleados les ceden el paso. */
+  jugadores: { x: number; z: number }[] = [];
   /** Actor de la acción en curso (el jugador salvo cuando actúa un bot). */
   private actor: Actor = this.jugador;
 
@@ -159,8 +164,14 @@ export class Restaurant {
     const base = this.layout.mesas as { id: string; x: number; z: number; acceso?: { x: number; z: number }[] }[];
     const todas = this.ctx.ampliado ? [...base, ...(this.layout.ampliacion.mesas as typeof base)] : base;
     for (const m of todas) {
-      if (this.mesa(m.id)) continue;
-      this.mesas.push({ id: m.id, x: m.x, z: m.z, platos: [], bebidas: [], clienteId: null, acceso: m.acceso ?? [] });
+      const p = posicionMesa(m.id, m.x, m.z, this.ctx.colocacion);
+      const mesa = this.mesa(m.id);
+      if (mesa) {
+        // Solo se mueve si no hay nadie sentado (en la preparación).
+        if (mesa.clienteId === null) Object.assign(mesa, p);
+        continue;
+      }
+      this.mesas.push({ id: m.id, x: p.x, z: p.z, platos: [], bebidas: [], clienteId: null, acceso: m.acceso ?? [] });
     }
   }
 

@@ -31,7 +31,7 @@ export class InputController {
     }
     if (this.bloqueado) return;
     if (!e.repeat) {
-      const digito = /^Digit([1-4])$/.exec(e.code);
+      const digito = /^Digit([1-5])$/.exec(e.code);
       if (digito) this.numeroPendiente = Number(digito[1]) - 1;
       if (e.code === 'KeyE') this.interactuarPendiente = true;
       if (e.code === 'KeyR') this.girarPendiente += 1;

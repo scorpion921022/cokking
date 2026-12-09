@@ -1,3 +1,4 @@
+import { ajustarARejilla, motivoColocar, piezas as piezasLocal, type Colocacion, type EstadoLocal } from './Colocacion';
 import { createSeededRandom } from '../utils/random';
 import { Inventario } from './Inventario';
 import { Restaurant, type Modificadores } from './Restaurant';
@@ -59,6 +60,8 @@ export type EstadoPartida = {
   personal: Empleado[];
   /** Salarios del día pagados al despedir (se suman en el cierre). */
   finiquitos?: number;
+  /** Mesas y decoración movidas en el modo edición (id → posición). */
+  colocacion?: Colocacion;
 };
 
 type Licencia = Balance['licencias'][number];
@@ -244,6 +247,7 @@ export class Partida {
       mods: this.modificadores,
       ampliado: this.ampliado,
       personal: this.estado.personal,
+      colocacion: this.estado.colocacion ?? {},
     });
     return this.jornada;
   }
@@ -255,6 +259,7 @@ export class Partida {
     j.ctx.mods = this.modificadores;
     j.ctx.ampliado = this.ampliado;
     j.ctx.personal = this.estado.personal;
+    j.ctx.colocacion = this.estado.colocacion ?? {};
     j.sincronizarLocal();
     j.plantilla.sincronizar();
   }
@@ -485,6 +490,39 @@ export class Partida {
       this.refrescarJornada();
     }
     return r;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modo edición del local
+
+  get estadoLocal(): EstadoLocal {
+    return { ampliado: this.ampliado, decoracion: this.estado.decoracion, colocacion: this.estado.colocacion ?? {} };
+  }
+
+  /** Mesas y decoración del local, con su posición y si se pueden mover. */
+  piezas(): ReturnType<typeof piezasLocal> {
+    return piezasLocal(this.layout, this.estadoLocal);
+  }
+
+  motivoColocar(id: string, x: number, z: number): string | null {
+    if (!this.gestionAbierta) return 'Los muebles se mueven durante la preparación';
+    return motivoColocar(this.layout, this.estadoLocal, id, ajustarARejilla(x), ajustarARejilla(z));
+  }
+
+  /** Mueve una mesa o pieza de decoración (gratis, solo en la preparación). */
+  moverPieza(id: string, x: number, z: number): ResultadoCompra {
+    const motivo = this.motivoColocar(id, x, z);
+    if (motivo) return { ok: false, motivo };
+    this.estado.colocacion = { ...(this.estado.colocacion ?? {}), [id]: { x: ajustarARejilla(x), z: ajustarARejilla(z) } };
+    this.refrescarJornada();
+    return { ok: true, coste: 0 };
+  }
+
+  /** Vuelve a poner todo como venía. */
+  restablecerColocacion(): void {
+    if (!this.gestionAbierta) return;
+    this.estado.colocacion = {};
+    this.refrescarJornada();
   }
 
   /** Candidatos del tablón de empleo de hoy (deterministas por semilla y día). */

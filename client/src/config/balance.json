@@ -679,6 +679,12 @@
         "salarioBase": 28
       },
       {
+        "id": "cocinero",
+        "nombre": "Cocinero",
+        "descripcion": "Prepara solo los platos que piden los clientes y los deja en el pase",
+        "salarioBase": 36
+      },
+      {
         "id": "ayudante",
         "nombre": "Ayudante de cocina",
         "descripcion": "Corta lo que dejes en las tablas y friega cuando no hay nada que cortar",

@@ -532,6 +532,57 @@ describe('Fase 2 – personal', () => {
     expect(r.mesa(c.mesaId!)!.bebidas).toEqual(['refresco']);
   });
 
+  it('el cocinero prepara solo los platos pedidos y el camarero los sirve', () => {
+    const r = jornada({
+      menu: ['ensalada', 'hamburguesa', 'papasFritas'],
+      personal: [empleado('cocinero'), empleado('camarero', { id: 'c' })],
+    });
+    const c = r.crearCliente(['hamburguesa', 'papasFritas'], 'pareja');
+    const d = r.crearCliente(['ensalada'], 'normal');
+    const carne = r.ctx.inventario.cantidad('carne');
+    avanzar(r, 150);
+    expect(c.servidos.map((x) => x.recetaId).sort()).toEqual(['hamburguesa', 'papasFritas']);
+    expect(d.servidos.map((x) => x.recetaId)).toEqual(['ensalada']);
+    expect(r.ctx.inventario.cantidad('carne')).toBe(carne - 1);
+    expect(r.stats.platosQuemados).toBe(0);
+  });
+
+  it('el cocinero no repite lo que ya está en el pase ni cocina sin stock', () => {
+    const r = jornada({ personal: [empleado('cocinero')] });
+    const c = sentarYPedir(r, ['ensalada']);
+    hacerEnsalada(r);
+    r.interactuar('pase-1');
+    const bot = r.plantilla.bots[0];
+    expect(r.plantilla.porPreparar(bot)).toEqual([]);
+    r.interactuar('pase-1'); // el jugador vuelve a coger el plato
+    r.interactuar(c.mesaId!);
+    const e = sentarYPedir(r, ['sandwich']);
+    while (r.ctx.inventario.cantidad('queso') > 0) r.ctx.inventario.sacar('queso');
+    avanzar(r, 30);
+    expect(e.servidos).toEqual([]);
+    expect(bot.plan).toHaveLength(0);
+  });
+
+  it('los empleados ceden el paso al jugador y no se quedan atascados', () => {
+    const r = jornada({ personal: [empleado('friegaplatos')] });
+    r.estacion('fregadero')!.pila = 1;
+    const bot = r.plantilla.bots[0];
+    bot.x = 0;
+    bot.z = -2.5;
+    avanzar(r, 0.2);
+    // El jugador se planta en el pasillo, justo delante.
+    const destino = bot.ruta[bot.ruta.length - 1];
+    const dir = Math.sign(destino.x - bot.x);
+    r.jugadores = [{ x: bot.x + dir * 0.5, z: bot.z }];
+    const x = bot.x;
+    avanzar(r, 1);
+    expect(bot.x).toBeCloseTo(x, 5);
+    expect(bot.andando).toBe(false);
+    // Si el jugador no se aparta, al rato pasa igualmente.
+    avanzar(r, 15);
+    expect(r.estacion('fregadero')!.pila).toBe(0);
+  });
+
   it('el ayudante corta lo que hay en las tablas y el friegaplatos friega', () => {
     const r = jornada({ personal: [empleado('ayudante'), empleado('friegaplatos', { id: 'f' })] });
     coger(r, 'tomate');
@@ -675,5 +726,43 @@ describe('Fase 2 – mejoras, ambiente y ampliación', () => {
     expect(p.tieneLicencia('rapida')).toBe(true);
     expect(p.tieneLicencia('basicos')).toBe(true);
     expect(p.tieneLicencia('criolla')).toBe(false);
+  });
+});
+
+describe('Fase 2 – modo edición del local', () => {
+  it('mueve una mesa dentro del comedor y la jornada la usa', () => {
+    const p = partida();
+    const r = p.empezarDia();
+    expect(p.moverPieza('mesa-1', -5.1, 2.1)).toEqual({ ok: true, coste: 0 });
+    expect(r.mesa('mesa-1')).toMatchObject({ x: -5, z: 2 });
+    // Los clientes van a su nueva silla.
+    r.abrir();
+    const c = r.crearCliente(['ensalada'], 'normal');
+    expect(c.mesaId).toBe('mesa-1');
+    expect(c.ruta[c.ruta.length - 1]).toEqual({ x: -5, z: 2.75 });
+    // Se guarda en la partida.
+    expect(Partida.cargar(balance, layout, p.serializar())!.estado.colocacion).toEqual({ 'mesa-1': { x: -5, z: 2 } });
+  });
+
+  it('no deja mesas pegadas, fuera del comedor ni con el local abierto', () => {
+    const p = partida();
+    p.empezarDia();
+    expect(p.moverPieza('mesa-1', -2.5, 2.5)).toEqual({ ok: false, motivo: 'Demasiado cerca de otra mesa' });
+    expect(p.moverPieza('mesa-1', -4.5, -2)).toEqual({ ok: false, motivo: 'Las mesas van en la fila del comedor' });
+    expect(p.moverPieza('mesa-3', 5, 2.5)).toMatchObject({ ok: false });
+    p.jornada!.abrir();
+    expect(p.moverPieza('mesa-1', -5, 2.5)).toMatchObject({ ok: false, motivo: 'Los muebles se mueven durante la preparación' });
+  });
+
+  it('mueve plantas compradas y respeta mesas y puerta', () => {
+    const p = partida({ decoracion: ['plantas'] });
+    p.empezarDia();
+    expect(p.piezas().filter((x) => x.tipo === 'planta')).toHaveLength(3);
+    expect(p.moverPieza('plantas-0', -4.5, 2.5)).toEqual({ ok: false, motivo: 'Choca con una mesa' });
+    expect(p.moverPieza('plantas-0', 5.4, 4)).toEqual({ ok: false, motivo: 'Taparía la puerta' });
+    expect(p.moverPieza('plantas-0', 3.5, 1.5).ok).toBe(true);
+    expect(p.moverPieza('musica-0', 2, 2)).toMatchObject({ ok: false }); // no comprada
+    p.restablecerColocacion();
+    expect(p.estado.colocacion).toEqual({});
   });
 });

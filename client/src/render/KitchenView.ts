@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Colocacion } from '../sim/Colocacion';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Estacion, Layout, Mesa, Objeto } from '../sim/types';
 import { crearMallaBebida, crearMallaObjeto, firmaObjeto, muestraIngrediente } from './ItemMesh';
@@ -41,7 +42,7 @@ type VistaEstacion = {
 type VistaMesa = { mesa: Mesa; grupo: THREE.Group; huecos: Hueco[]; vasos: THREE.Group; firmaVasos: string };
 
 /** Lo que la partida ha comprado y cambia el aspecto del local. */
-export type AspectoLocal = { ampliado: boolean; decoracion: string[]; mobiliario: number };
+export type AspectoLocal = { ampliado: boolean; decoracion: string[]; mobiliario: number; colocacion?: Colocacion };
 
 type Pared = { malla: THREE.Mesh; material: THREE.MeshStandardMaterial; normal: THREE.Vector3 };
 
@@ -51,6 +52,10 @@ export class KitchenView {
   private readonly estaciones = new Map<string, VistaEstacion>();
   private readonly mesas = new Map<string, VistaMesa>();
   private readonly paredes: Pared[] = [];
+  /** Grupos de las piezas que se pueden mover en el modo edición (mesas y decoración). */
+  private readonly piezasVista = new Map<string, THREE.Group>();
+  /** Marca bajo la pieza que se arrastra (verde si cabe, roja si no). */
+  readonly marca: THREE.Mesh;
   private readonly resaltado: THREE.LineSegments;
   private readonly texturas: THREE.Texture[] = [];
 
@@ -64,9 +69,17 @@ export class KitchenView {
     this.minX = aspecto.ampliado ? layout.ampliacion.minX : layout.sala.minX;
     this.crearSuelo();
     this.crearParedes();
-    this.crearDecoracion();
     for (const e of sim.estaciones) this.crearEstacion(e);
     for (const m of sim.mesas) this.crearMesa(m);
+    this.crearDecoracion(sim);
+
+    this.marca = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.72, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#5cc96b', transparent: true, opacity: 0.85, depthWrite: false }),
+    );
+    this.marca.position.y = 0.03;
+    this.marca.visible = false;
+    this.grupo.add(this.marca);
 
     this.resaltado = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 1.04, 1.04)),
@@ -141,7 +154,14 @@ export class KitchenView {
     void sim;
   }
 
+  /** Grupo 3D de una pieza movible, para arrastrarlo en el modo edición. */
+  pieza(id: string): THREE.Group | undefined {
+    return this.piezasVista.get(id);
+  }
+
   dispose(): void {
+    this.marca.geometry.dispose();
+    (this.marca.material as THREE.Material).dispose();
     this.resaltado.geometry.dispose();
     (this.resaltado.material as THREE.Material).dispose();
     for (const p of this.paredes) p.material.dispose();
@@ -415,13 +435,15 @@ export class KitchenView {
   }
 
   /** Plantas, cuadros, lámparas y altavoces comprados (GDD sección 9). */
-  private crearDecoracion(): void {
+  private crearDecoracion(sim: Restaurant): void {
+    const colocacion = this.aspecto.colocacion ?? {};
     const piezas = (this.layout.decoracion as { id: string; piezas: { x: number; z: number; tipo: string; giro?: number }[] }[])
       .filter((d) => this.aspecto.decoracion.includes(d.id))
-      .flatMap((d) => d.piezas);
-    // Las lámparas también cuelgan sobre las mesas de la sala nueva.
-    if (this.aspecto.ampliado && this.aspecto.decoracion.includes('lamparas')) {
-      for (const m of this.layout.ampliacion.mesas) piezas.push({ x: m.x, z: m.z, tipo: 'lampara' });
+      .flatMap((d) => d.piezas.map((p, i) => ({ ...p, id: `${d.id}-${i}`, ...(colocacion[`${d.id}-${i}`] ?? {}) })))
+      // Las lámparas cuelgan sobre cada mesa, esté donde esté.
+      .filter((p) => p.tipo !== 'lampara');
+    if (this.aspecto.decoracion.includes('lamparas')) {
+      for (const m of sim.mesas) piezas.push({ id: `lampara-${m.id}`, x: m.x, z: m.z, tipo: 'lampara' });
     }
     for (const p of piezas) {
       // Con la pared vieja abierta, sus cuadros pasan a la pared de la sala nueva.
@@ -457,6 +479,7 @@ export class KitchenView {
           this.obstaculos.push({ minX: p.x - 0.2, maxX: p.x + 0.2, minZ: p.z - 0.2, maxZ: p.z + 0.2 });
           break;
       }
+      if (p.tipo === 'planta' || p.tipo === 'altavoz') this.piezasVista.set(p.id, g);
       this.grupo.add(g);
     }
   }
@@ -569,6 +592,7 @@ export class KitchenView {
     const grupo = new THREE.Group();
     grupo.position.set(m.x, 0, m.z);
     this.grupo.add(grupo);
+    this.piezasVista.set(m.id, grupo);
 
     grupo.add(malla(geo('mesa-tope', () => new THREE.BoxGeometry(1.0, 0.06, 0.8)), mat(PALETA.mesa), 0, 0.74, 0));
     grupo.add(malla(geo('mantel', () => new THREE.BoxGeometry(0.7, 0.01, 0.82)), mat(PALETA.mantel), 0, 0.775, 0, false));

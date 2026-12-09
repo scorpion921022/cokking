@@ -120,6 +120,7 @@ export class ChefView {
 /** Ropa por puesto: el camarero de chaleco, el ayudante de cocinero y el friegaplatos con delantal de goma. */
 const ROPA_ROL: Record<string, (color: string) => RopaChef> = {
   camarero: (c) => ({ camisa: '#f4f1ea', delantal: '#1f2328', gorro: false, pañuelo: c }),
+  cocinero: (c) => ({ camisa: '#ffffff', delantal: '#f4f1ea', gorro: true, pañuelo: c }),
   ayudante: (c) => ({ camisa: '#f4f1ea', delantal: c, gorro: true, pañuelo: '#3d6b4f' }),
   friegaplatos: (c) => ({ camisa: '#9fb7c9', delantal: '#2f6fa8', gorro: false, pañuelo: c }),
 };

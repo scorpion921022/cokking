@@ -17,6 +17,10 @@ export class CameraRig {
   private readonly foco = new THREE.Vector3();
   private readonly focoObjetivo = new THREE.Vector3();
   private readonly centroLocal = new THREE.Vector3(0, 0, 0);
+  /** Escala de las distancias según el ancho del local (1 = local pequeño). */
+  private escala = 1;
+  /** Plano general fijo de todo el local (modo edición). */
+  vistaGeneral = false;
 
   constructor(private readonly camara: THREE.PerspectiveCamera) {}
 
@@ -29,6 +33,12 @@ export class CameraRig {
     return this.zoomIndice;
   }
 
+  /** Ajusta el encuadre al tamaño del local (al ampliar se aleja y se centra). */
+  ajustarLocal(minX: number, maxX: number): void {
+    this.centroLocal.x = (minX + maxX) / 2;
+    this.escala = THREE.MathUtils.clamp((maxX - minX) / 13, 1, 1.6);
+  }
+
   girar(pasos: number): void {
     this.yawObjetivo += pasos * (Math.PI / 2);
   }
@@ -39,7 +49,7 @@ export class CameraRig {
 
   snap(objetivo: THREE.Vector3): void {
     this.yaw = this.yawObjetivo;
-    this.distancia = ZOOMS[this.zoomIndice];
+    this.distancia = this.distanciaObjetivo;
     this.calcularFoco(objetivo);
     this.foco.copy(this.focoObjetivo);
     this.aplicar();
@@ -48,15 +58,21 @@ export class CameraRig {
   update(dt: number, objetivo: THREE.Vector3, reducirMovimiento: boolean): void {
     const k = reducirMovimiento ? 1 : 1 - Math.exp(-dt * 6);
     this.yaw += (this.yawObjetivo - this.yaw) * (reducirMovimiento ? 1 : 1 - Math.exp(-dt * 9));
-    this.distancia += (ZOOMS[this.zoomIndice] - this.distancia) * k;
+    this.distancia += (this.distanciaObjetivo - this.distancia) * k;
     this.calcularFoco(objetivo);
     this.foco.lerp(this.focoObjetivo, k);
     this.aplicar();
   }
 
+  private get distanciaObjetivo(): number {
+    if (this.vistaGeneral) return ZOOMS[ZOOMS.length - 1] * this.escala;
+    // Los zooms cercanos no cambian; el más alejado abarca el local entero.
+    return this.zoomIndice === ZOOMS.length - 1 ? ZOOMS[this.zoomIndice] * this.escala : ZOOMS[this.zoomIndice];
+  }
+
   private calcularFoco(objetivo: THREE.Vector3): void {
     // Con zoom cercano sigue más al chef; alejado, encuadra todo el local.
-    const seguir = [0.75, 0.45, 0.15][this.zoomIndice];
+    const seguir = this.vistaGeneral ? 0 : [0.75, this.escala > 1 ? 0.6 : 0.45, 0.15][this.zoomIndice];
     this.focoObjetivo.copy(this.centroLocal).lerp(objetivo, seguir);
     this.focoObjetivo.y = 0.6;
   }

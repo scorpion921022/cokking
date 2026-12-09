@@ -19,9 +19,16 @@ Hay 108 skills en `.claude/skills/` (ver `.claude/skills-licenses/README.md`). �
 ## Comandos (en `client/`)
 - `npm run dev` · `npm run test:sim` · `npm run build` · `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`
 - Las reglas viven en `src/sim` (sin Three.js) y tienen pruebas en `src/sim/Restaurant.test.ts`; cualquier cambio de reglas va con su prueba.
-- Estado actual: fase 2 (gestión: licencias, bebidas, personal bot, mejoras, ambiente, ampliación) terminada. Siguiente: fase 3 (multijugador cooperativo) según el GDD.
+- Estado actual: fase 2 (gestión: licencias, bebidas, personal bot con cocinero, mejoras, ambiente, ampliación y modo edición del local) terminada. Siguiente: fase 3 (multijugador cooperativo) según el GDD.
 - El personal bot vive en `src/sim/Personal.ts` y actúa con las mismas llamadas que el chef (`Restaurant.como(actor, ...)`).
-- Para pruebas en navegador sin tocar la partida guardada, abre la página con `?pruebas`; los hooks están en `window.__THREE_GAME_TEST_HOOKS__` (setState: inicio, preparacion, active-play, servicio, gestion, menu, licencias, personal, local, complete).
+- Para pruebas en navegador sin tocar la partida guardada, abre la página con `?pruebas`; los hooks están en `window.__THREE_GAME_TEST_HOOKS__` (setState: inicio, preparacion, active-play, servicio, gestion, menu, licencias, personal, local, edicion, complete).
+
+## Requisito: red local sin internet
+El juego debe poder jugarse en la red local del usuario con Node y **sin acceso a internet**:
+- Nada de CDN, fuentes web, analítica ni servicios externos en tiempo de ejecución; todo se sirve desde el propio servidor Node (las fuentes caen a las del sistema).
+- Fase 3 en adelante: un único proceso Node en la LAN que sirve el cliente compilado y el servidor de juego (Colyseus/WebSocket) en el mismo puerto, escuchando en `0.0.0.0`; los jugadores entran con `http://IP-del-servidor:puerto`.
+- Persistencia local en disco (SQLite o ficheros JSON) en lugar de PostgreSQL + Redis del GDD, salvo que el usuario diga otra cosa; sin cuentas externas (login simple por nombre en la LAN).
+- `npm install` se hace una vez con internet; después todo funciona sin conexión. Hoy, `npm run lan` en `client/` ya sirve el juego a la red local.
 
 ## Convenciones
 - Textos del juego y documentación en español.

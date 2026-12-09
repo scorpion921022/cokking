@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { Obstaculo } from '../render/KitchenView';
 
 export const RADIO_JUGADOR = 0.3;
+/** Radio de los empleados y otros personajes que se mueven. */
+export const RADIO_PERSONA = 0.28;
 
 export type AjustesMovimiento = {
   velocidad: number;
@@ -17,6 +19,8 @@ export class Player {
   orientacion = Math.PI;
 
   private readonly deseada = new THREE.Vector3();
+  /** Personajes que se mueven (empleados): el chef no los atraviesa. */
+  circulos: { x: number; z: number }[] = [];
 
   constructor(private readonly obstaculos: Obstaculo[]) {}
 
@@ -62,6 +66,15 @@ export class Player {
 
   /** Empuja el círculo fuera de cada caja que lo solape. */
   private resolver(): void {
+    const minimo = RADIO_JUGADOR + RADIO_PERSONA;
+    for (const c of this.circulos) {
+      const dx = this.posicion.x - c.x;
+      const dz = this.posicion.z - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= minimo || d < 1e-6) continue;
+      this.posicion.x = c.x + (dx / d) * minimo;
+      this.posicion.z = c.z + (dz / d) * minimo;
+    }
     for (let pasada = 0; pasada < 2; pasada += 1) {
       for (const o of this.obstaculos) {
         const cx = THREE.MathUtils.clamp(this.posicion.x, o.minX, o.maxX);

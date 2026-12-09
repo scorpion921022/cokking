@@ -7,6 +7,7 @@ import { createRenderer, resizeRenderer } from '../core/Renderer';
 import { Player } from '../entities/Player';
 import { ChefView, CustomersView, StaffView } from '../render/Characters';
 import { KitchenView, type AspectoLocal } from '../render/KitchenView';
+import { ajustarARejilla } from '../sim/Colocacion';
 import { disposeGeometrias, disposeMateriales } from '../render/materials';
 import { NOMBRE_INGREDIENTE, nombreObjeto, procesoDeCorte } from '../sim/items';
 import { CLAVE_GUARDADO, Partida } from '../sim/Partida';
@@ -53,6 +54,11 @@ export class Game {
   private readonly clientesVista = new CustomersView();
   private readonly personalVista = new StaffView();
   private aspectoActual = '';
+  /** Modo edición del local: pieza arrastrada y desde dónde. */
+  private editando = false;
+  private arrastre: { id: string; x0: number; z0: number; x: number; z: number; valido: boolean } | null = null;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly suelo = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private mundo = new THREE.Group();
 
   private fase: Fase = 'inicio';
@@ -111,6 +117,7 @@ export class Game {
         this.hud.avisar(texto, 'info');
       },
     );
+    this.panel.editar = () => this.entrarEdicion();
     this.panel.exito = (texto) => {
       this.audio.tocar('monedas');
       this.hud.avisar(texto, 'logro');
@@ -121,6 +128,7 @@ export class Game {
       resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     });
 
+    this.instalarEdicion();
     this.crearEscenaBase();
     this.nuevaPartida();
     this.montarDia(false);
@@ -181,6 +189,7 @@ export class Game {
     this.overlay.clear();
     this.hud.ocultarResumen();
     this.hud.limpiarAvisos();
+    this.salirEdicion();
     this.panel.cerrar();
     this.ultimoResumen = null;
     this.fase = jugar ? 'jugando' : 'inicio';
@@ -198,6 +207,7 @@ export class Game {
       ampliado: this.partida.ampliado,
       decoracion: [...this.partida.estado.decoracion],
       mobiliario: this.partida.nivelMejora('mobiliario'),
+      colocacion: { ...(this.partida.estado.colocacion ?? {}) },
     };
   }
 
@@ -212,6 +222,8 @@ export class Game {
     this.mundo.add(this.cocina.grupo);
     this.aspectoActual = JSON.stringify(aspecto);
     this.jugador = new Player(this.cocina.obstaculos);
+    const s = this.layout.sala;
+    this.cameraRig.ajustarLocal(aspecto.ampliado ? this.layout.ampliacion.minX : s.minX, s.maxX);
   }
 
   /** Tras una compra en el panel: si cambia el aspecto del local, se reconstruye conservando al chef. */
@@ -343,8 +355,12 @@ export class Game {
     const zoom = this.input.consumirZoom();
     if (zoom) this.cameraRig.zoom(zoom);
 
-    if (this.input.consumirPanel()) this.alternarPanel();
-    if (this.input.consumirEscape()) this.panel.cerrar();
+    if (this.editando) {
+      if (this.input.consumirPanel() || this.input.consumirEscape()) this.salirEdicion();
+    } else {
+      if (this.input.consumirPanel()) this.alternarPanel();
+      if (this.input.consumirEscape()) this.panel.cerrar();
+    }
 
     if (this.fase === 'jugando') {
       this.paso(dt);
@@ -361,9 +377,10 @@ export class Game {
   /** Un paso de juego: entrada → simulación → eventos. */
   private paso(dt: number): void {
     // En la preparación, gestionar no gasta tiempo; durante el servicio, sí.
-    const pausado = this.panel.abierto && this.sim.fase === 'preparacion';
+    const pausado = (this.panel.abierto || this.editando) && this.sim.fase === 'preparacion';
     if (pausado) return;
     this.input.leerMovimiento(this.mov);
+    this.jugador.circulos = this.sim.plantilla.bots;
     this.jugador.update(dt, this.mov, this.cameraRig.angulo, this.input.corriendo(), {
       velocidad: this.tuning.speed,
       multiplicadorCorrer: this.tuning.dashMultiplier,
@@ -381,6 +398,7 @@ export class Game {
     }
     this.trabajando = this.input.usando() && this.objetivoId !== null && this.sim.usar(this.objetivoId, dt);
 
+    this.sim.jugadores = [{ x: this.jugador.posicion.x, z: this.jugador.posicion.z }];
     this.sim.update(dt);
     for (const e of this.sim.sacarEventos()) this.alEvento(e);
 
@@ -510,6 +528,7 @@ export class Game {
     this.etiquetasEstaciones();
     this.etiquetasClientes();
     this.etiquetasPersonal();
+    if (this.editando) this.etiquetasEdicion();
     this.overlay.end();
     const objetivo = this.fase === 'jugando' && this.objetivoId ? this.sim.estacion(this.objetivoId) ?? null : null;
     this.hud.update(this.sim, this.partida, this.fase === 'jugando' ? this.pista() : '', objetivo);
@@ -597,6 +616,140 @@ export class Game {
           break;
       }
       if (html) this.overlay.poner(`c-${c.id}`, this.tmp, this.camera, html, clase);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modo edición del local (preparación): arrastrar mesas y decoración.
+
+  private entrarEdicion(): void {
+    if (this.fase !== 'jugando' || !this.partida.gestionAbierta) return;
+    this.panel.cerrar();
+    this.input.soltarTodo();
+    this.input.bloqueado = true;
+    this.editando = true;
+    this.cameraRig.vistaGeneral = true;
+    document.body.classList.add('editando');
+    this.el('#edicion').hidden = false;
+    this.textoEdicion('Arrastra las mesas y la decoración. El reloj está parado.');
+  }
+
+  private salirEdicion(): void {
+    if (!this.editando) return;
+    this.cancelarArrastre();
+    this.editando = false;
+    this.cameraRig.vistaGeneral = false;
+    this.input.bloqueado = false;
+    document.body.classList.remove('editando');
+    this.el('#edicion').hidden = true;
+    this.guardarPartida();
+    this.canvas.focus();
+  }
+
+  private textoEdicion(texto: string, malo = false): void {
+    const t = this.el('#edicion-texto');
+    t.textContent = texto;
+    t.classList.toggle('malo', malo);
+  }
+
+  /** Punto del suelo bajo el puntero. */
+  private puntoSuelo(e: PointerEvent): THREE.Vector3 | null {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.ray.intersectPlane(this.suelo, new THREE.Vector3());
+  }
+
+  private instalarEdicion(): void {
+    this.el('#edicion-listo').addEventListener('click', () => this.salirEdicion());
+    this.el('#edicion-restablecer').addEventListener('click', () => {
+      this.partida.restablecerColocacion();
+      this.actualizarLocal();
+      this.guardarPartida();
+      this.textoEdicion('Todo vuelve a su sitio original.');
+    });
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (!this.editando) return;
+      const p = this.puntoSuelo(e);
+      if (!p) return;
+      let mejor: { id: string; x: number; z: number } | null = null;
+      let d = 1.1;
+      for (const pieza of this.partida.piezas()) {
+        if (!pieza.movible) continue;
+        const dist = Math.hypot(pieza.x - p.x, pieza.z - p.z);
+        if (dist < d) {
+          d = dist;
+          mejor = pieza;
+        }
+      }
+      if (!mejor) {
+        this.textoEdicion('Pulsa sobre una mesa, una planta o el altavoz y arrástralo.');
+        return;
+      }
+      try {
+        this.canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Punteros sintéticos (pruebas) no se pueden capturar; no hace falta.
+      }
+      this.arrastre = { id: mejor.id, x0: mejor.x, z0: mejor.z, x: mejor.x, z: mejor.z, valido: true };
+      this.moverArrastre(p);
+    });
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!this.editando || !this.arrastre) return;
+      const p = this.puntoSuelo(e);
+      if (p) this.moverArrastre(p);
+    });
+    const soltar = () => {
+      const a = this.arrastre;
+      if (!this.editando || !a) return;
+      this.arrastre = null;
+      this.cocina.marca.visible = false;
+      if (a.x === a.x0 && a.z === a.z0) {
+        this.cancelarArrastre(a);
+        return;
+      }
+      const r = this.partida.moverPieza(a.id, a.x, a.z);
+      if (r.ok) {
+        this.actualizarLocal();
+        this.guardarPartida();
+        this.audio.tocar('soltar');
+        this.textoEdicion('Colocado. Sigue moviendo o pulsa Listo.');
+      } else {
+        this.cancelarArrastre(a);
+        this.audio.tocar('error');
+        this.textoEdicion(r.motivo, true);
+      }
+    };
+    this.canvas.addEventListener('pointerup', soltar);
+    this.canvas.addEventListener('pointercancel', () => this.cancelarArrastre());
+  }
+
+  private moverArrastre(p: THREE.Vector3): void {
+    const a = this.arrastre!;
+    a.x = ajustarARejilla(p.x);
+    a.z = ajustarARejilla(p.z);
+    const motivo = a.x === a.x0 && a.z === a.z0 ? null : this.partida.motivoColocar(a.id, a.x, a.z);
+    a.valido = motivo === null;
+    this.cocina.pieza(a.id)?.position.set(a.x, 0, a.z);
+    const marca = this.cocina.marca;
+    marca.visible = true;
+    marca.position.set(a.x, 0.03, a.z);
+    (marca.material as THREE.MeshBasicMaterial).color.set(a.valido ? '#5cc96b' : '#e5493a');
+    this.textoEdicion(motivo ?? 'Suelta para colocar.', motivo !== null);
+  }
+
+  private cancelarArrastre(a = this.arrastre): void {
+    this.arrastre = null;
+    if (!a || !this.cocina) return;
+    this.cocina.pieza(a.id)?.position.set(a.x0, 0, a.z0);
+    this.cocina.marca.visible = false;
+  }
+
+  private etiquetasEdicion(): void {
+    for (const p of this.partida.piezas()) {
+      if (!p.movible || this.arrastre?.id === p.id) continue;
+      this.tmp.set(p.x, p.tipo === 'mesa' ? 1.2 : 1.1, p.z);
+      this.overlay.poner(`asa-${p.id}`, this.tmp, this.camera, '<b class="asa">✥</b>', 'sin-fondo');
     }
   }
 
@@ -729,7 +882,7 @@ export class Game {
         this.montarDia(this.fase !== 'inicio');
       },
       setState: (nombre: string) => {
-        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'licencias', 'personal', 'local', 'complete'].includes(nombre)) {
+        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'licencias', 'personal', 'local', 'edicion', 'complete'].includes(nombre)) {
           throw new Error(`Estado de prueba desconocido: ${nombre}`);
         }
         this.guardar = false;
@@ -738,6 +891,12 @@ export class Game {
         if (nombre === 'inicio') this.hud.mostrarInicio(true, null);
         if (nombre === 'active-play' || nombre === 'servicio' || nombre === 'complete') this.sim.abrir();
         if (nombre === 'gestion') this.alternarPanel();
+        if (nombre === 'edicion') {
+          this.partida.estado.decoracion.push('plantas', 'lamparas', 'musica');
+          this.actualizarLocal();
+          this.entrarEdicion();
+          this.cameraRig.snap(this.jugador.posicion);
+        }
         if (nombre === 'menu' || nombre === 'licencias' || nombre === 'personal' || nombre === 'local') {
           if (nombre !== 'menu') this.partida.estado.caja = 600;
           this.alternarPanel();
@@ -807,6 +966,11 @@ export class Game {
         (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
       },
       terminarDia: () => this.terminarDia(),
+      pantalla: (x: number, z: number) => {
+        const v = new THREE.Vector3(x, 0, z).project(this.camera);
+        const r = this.canvas.getBoundingClientRect();
+        return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
+      },
     };
   }
 
@@ -891,6 +1055,8 @@ export class Game {
         ampliado: this.partida.ampliado,
         personal: this.sim.plantilla.bots.map((b) => ({ id: b.empleado.id, rol: b.empleado.rol, x: b.x, z: b.z, texto: b.texto, mano: b.mano ? nombreObjeto(b.mano) : null })),
         mesas: this.sim.mesas.length,
+        editando: this.editando,
+        piezas: this.partida.piezas().map((p) => ({ id: p.id, x: p.x, z: p.z, movible: p.movible })),
       },
     };
   }

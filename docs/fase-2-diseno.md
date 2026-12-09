@@ -33,8 +33,11 @@ Cada día hay hasta 4 candidatos (con semilla), con **velocidad** y **destreza**
 | Puesto | Sueldo base | Hace |
 |---|---|---|
 | Camarero | 28 €/día | toma pedidos, sirve lo que el chef deja en el pase y las bebidas, cobra y lleva los platos sucios al fregadero |
+| Cocinero | 36 €/día | elige un plato pedido que nadie está haciendo, lo prepara entero (despensa, tabla, fuego, montaje) y lo deja en el pase; si no hay stock o estaciones libres, no empieza |
 | Ayudante de cocina | 24 €/día | corta lo que se deja en las tablas; si no hay nada, friega |
 | Friegaplatos | 16 €/día | friega |
+
+El cocinero no repite lo que ya está en el pase o en manos de alguien, y vigila el fuego hasta que está hecho (no quema). Los empleados **ceden el paso** al chef y a los compañeros que van delante; si alguien les tapa el pasillo más de 2 s, pasan igualmente para no atascarse. El chef no puede atravesarlos.
 
 El local pequeño admite 2 empleados y el mediano 4. Los salarios se pagan al cierre; despedir a alguien cuesta su salario del día (finiquito). Los bots usan las mismas reglas que el chef (`interactuar` y `usar` de la simulación), andan por pasillos de la cocina y del comedor, y reservan su objetivo para no pisarse. No chocan con el chef.
 
@@ -54,12 +57,23 @@ El local pequeño admite 2 empleados y el mediano 4. Los salarios se pagan al ci
 
 Con 3★ y 450 € se pasa al **local mediano**: se abre la pared oeste del comedor al local de al lado, con 4 mesas más (dos de ellas detrás de un tabique, con ruta de acceso propia) y sitio para 4 empleados. El alquiler sube de 70 € a 115 € al día.
 
-## Qué queda fuera (pendiente)
+## Modo edición del local
 
-- Cocinero bot (el GDD lo menciona; cocinar exige decidir qué preparar y se deja para más adelante).
-- Modo de edición con arrastrar y soltar muebles: la decoración tiene posiciones fijas en `config/layout.json`.
+En la preparación, **Gestión → Local → Editar** pone una vista general de todo el local y para el reloj. Se arrastran con el ratón o el dedo las mesas, las plantas y el altavoz; las piezas encajan en una rejilla de 25 cm. Reglas (`src/sim/Colocacion.ts`):
+
+- Las mesas van en la fila del comedor (por delante pasa el camarero, por detrás los clientes) y separadas de otras mesas; las dos mesas del fondo de la ampliación, con su pasillo propio, no se mueven.
+- La decoración va en el comedor, sin tapar la puerta ni chocar con mesas u otras piezas.
+- Las lámparas cuelgan siempre sobre las mesas, así que las siguen.
+- Si algo no cabe, la marca se pone roja, se explica el motivo y la pieza vuelve a su sitio. **Restablecer** lo deja todo como venía.
+
+Las posiciones se guardan en la partida (`colocacion`) y la simulación las usa: los clientes van a la silla de la mesa movida.
+
+## Cámara
+
+El zoom más lejano se adapta al ancho del local: con la ampliación se aleja y se centra para ver las 7 mesas.
 
 ## Pruebas
 
-- `src/sim/Restaurant.test.ts`: 45 pruebas (18 nuevas de la fase 2: licencias, bebidas, camarero de principio a fin, ayudante y friegaplatos, contratos y salarios, cada mejora, ambiente, ampliación y migración de guardados).
-- `tests/cocina.spec.ts`: recorrido en navegador con licencia de refrescos, máquina de bebidas y un camarero contratado que atiende solo a un cliente.
+- `src/sim/Restaurant.test.ts`: 51 pruebas (24 de la fase 2: licencias, bebidas, camarero y cocinero de principio a fin, ayudante y friegaplatos, ceder el paso, contratos y salarios, cada mejora, ambiente, ampliación, modo edición y migración de guardados).
+- `tests/cocina.spec.ts` (escritorio): licencia de refrescos, máquina de bebidas, camarero contratado que atiende solo, y modo edición arrastrando una mesa con el ratón.
+- `tests/movil.spec.ts` (móvil táctil): panel de gestión con el dedo, selector de ingredientes, botones Coger y Usar, y modo edición con un puntero táctil.
