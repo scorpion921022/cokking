@@ -1,4 +1,4 @@
-import { NOMBRE_INGREDIENTE, nombreObjeto } from '../sim/items';
+import { NOMBRE_BEBIDA, NOMBRE_INGREDIENTE, nombreObjeto } from '../sim/items';
 import type { Partida, ResumenDia } from '../sim/Partida';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Cliente, Estacion, Receta, TipoIngrediente } from '../sim/types';
@@ -24,7 +24,18 @@ const ESTADO_CORTO: Record<string, string> = {
   hervido: 'hervido',
 };
 
+export const COLOR_BEBIDA: Record<string, string> = {
+  refresco: '#c8352b',
+  jugo: '#f29a2e',
+  cafe: '#5b3a26',
+  cerveza: '#e8b23a',
+  vino: '#7b1e3a',
+};
+
 export function chipsReceta(receta: Receta, detalle = false): string {
+  if (receta.bebida) {
+    return `<span class="chip bebida"><b style="background:${COLOR_BEBIDA[receta.bebida] ?? '#888'}"></b>${NOMBRE_BEBIDA[receta.bebida] ?? receta.nombre}</span>`;
+  }
   return receta.componentes
     .map((c) => {
       const extra = detalle && ESTADO_CORTO[c.estado] ? ` <small>${ESTADO_CORTO[c.estado]}</small>` : '';
@@ -127,6 +138,11 @@ export class Hud {
             <kbd>${i + 1}</kbd><b style="background:${COLOR_INGREDIENTE[t]}"></b>${NOMBRE_INGREDIENTE[t]}<small>${n}</small></button>`;
         })
         .join('');
+    } else if (objetivo?.tipo === 'bebidas') {
+      selector = sim.bebidasMenu
+        .map((r, i) => `<button type="button" data-indice="${i}" class="${i === objetivo.seleccion ? 'activo' : ''}">
+            <kbd>${i + 1}</kbd><b style="background:${COLOR_BEBIDA[r.bebida!] ?? '#888'}"></b>${r.nombre}<small>${(r.coste ?? 0).toString().replace('.', ',')} €</small></button>`)
+        .join('');
     }
     if (selector !== this.selectorHtml) {
       this.selectorHtml = selector;
@@ -214,6 +230,7 @@ export class Hud {
           <tr><td>Propinas</td><td>+${e(r.propinas)}</td></tr>
           <tr><td>Compras</td><td>−${e(r.compras)}</td></tr>
           <tr><td>Alquiler</td><td>${r.alquiler ? `−${e(r.alquiler)}` : '<small>prepagado</small>'}</td></tr>
+          ${r.salarios ? `<tr><td>Salarios</td><td>−${e(r.salarios)}</td></tr>` : ''}
           <tr><td>Luz y gas</td><td>−${e(r.electricidad)}</td></tr>
           ${r.valorPerdido ? `<tr class="nota"><td>Desperdicio (${r.desperdicio + r.caducados} ud.)</td><td>${e(r.valorPerdido)}</td></tr>` : ''}
           <tr class="total ${r.beneficio < 0 ? 'malo' : 'bueno'}"><td>Beneficio</td><td>${r.beneficio >= 0 ? '+' : '−'}${e(Math.abs(r.beneficio))}</td></tr>

@@ -1,7 +1,7 @@
 import { createSeededRandom } from '../utils/random';
 import { Inventario } from './Inventario';
-import { Restaurant } from './Restaurant';
-import type { Balance, Layout, Lote, PlatoMenu, Resena, TipoIngrediente } from './types';
+import { Restaurant, type Modificadores } from './Restaurant';
+import type { Balance, Empleado, Layout, Lote, PlatoMenu, Resena, RolEmpleado, TipoIngrediente } from './types';
 import { TIPOS_INGREDIENTE } from './types';
 
 export const CLAVE_GUARDADO = 'fogones-partida-v1';
@@ -13,6 +13,7 @@ export type ResumenDia = {
   ventas: number;
   propinas: number;
   compras: number;
+  salarios: number;
   alquiler: number;
   electricidad: number;
   /** Unidades que quedaron en cocina al cerrar. */
@@ -32,7 +33,7 @@ export type ResumenDia = {
 };
 
 export type EstadoPartida = {
-  version: 1;
+  version: 2;
   semilla: number;
   /** Día que se va a jugar (o que se está jugando). */
   dia: number;
@@ -47,7 +48,22 @@ export type EstadoPartida = {
   quebrado: boolean;
   motivoQuiebra: string | null;
   historial: ResumenDia[];
+  /** Fase 2: licencias compradas (ids). */
+  licencias: string[];
+  /** Nivel comprado de cada mejora (0 = básico). */
+  mejoras: Record<string, number>;
+  /** Decoración comprada (ids). */
+  decoracion: string[];
+  /** Local alquilado (id de balance.locales). */
+  local: string;
+  personal: Empleado[];
+  /** Salarios del día pagados al despedir (se suman en el cierre). */
+  finiquitos?: number;
 };
+
+type Licencia = Balance['licencias'][number];
+type Mejora = { id: string; nombre: string; descripcion: string; niveles: { nombre: string; precio: number; valor: number; automatico?: boolean; propina?: number }[] };
+type Local = Balance['locales'][number];
 
 export type ResultadoCompra = { ok: true; coste: number } | { ok: false; motivo: string };
 
@@ -76,7 +92,7 @@ export class Partida {
       if (n > 0) inventario.push({ tipo, cantidad: n, caduca: this.caducidad(balance, tipo, 1) });
     }
     return new Partida(balance, layout, {
-      version: 1,
+      version: 2,
       semilla,
       dia: 1,
       caja: p.cajaInicial,
@@ -89,6 +105,11 @@ export class Partida {
       quebrado: false,
       motivoQuiebra: null,
       historial: [],
+      licencias: [...p.licenciasIniciales],
+      mejoras: {},
+      decoracion: [],
+      local: balance.locales[0].id,
+      personal: [],
     });
   }
 
@@ -99,6 +120,13 @@ export class Partida {
 
   static infoMercado(balance: Balance, tipo: TipoIngrediente): { nombre: string; precioPaquete: number; caducidadDias: number } {
     return (balance.mercado.ingredientes as Record<string, { nombre: string; precioPaquete: number; caducidadDias: number }>)[tipo];
+  }
+
+  /** Caducidad de lo comprado hoy, con las neveras mejoradas para los frescos. */
+  caducidadCompra(tipo: TipoIngrediente): number {
+    const dias = Partida.infoMercado(this.balance, tipo).caducidadDias;
+    const fresco = dias <= 4;
+    return this.dia + dias - 1 + (fresco ? this.valorMejora('nevera', 0) : 0);
   }
 
   get dia(): number {
@@ -143,7 +171,7 @@ export class Partida {
     this.estado.caja -= coste;
     this.estado.comprasPendientes += coste;
     const unidades = this.balance.mercado.unidadesPorPaquete * paquetes;
-    this.inventario.meter(tipo, unidades, Partida.caducidad(this.balance, tipo, this.dia));
+    this.inventario.meter(tipo, unidades, this.caducidadCompra(tipo));
     return { ok: true, coste };
   }
 
@@ -160,10 +188,12 @@ export class Partida {
     const menu = this.estado.menu;
     const i = menu.findIndex((m) => m.recetaId === recetaId);
     if (i >= 0) {
-      if (menu.length <= 1) return false;
+      // Siempre tiene que quedar al menos un plato de comida.
+      const esBebida = (id: string) => !!(this.balance.recetas.find((r) => r.id === id) as { bebida?: string } | undefined)?.bebida;
+      if (!esBebida(recetaId) && menu.filter((m) => !esBebida(m.recetaId)).length <= 1) return false;
       menu.splice(i, 1);
     } else {
-      if (!this.balance.recetas.some((r) => r.id === recetaId)) return false;
+      if (!this.recetaConLicencia(recetaId)) return false;
       menu.push({ recetaId, factor: 1 });
     }
     return true;
@@ -192,7 +222,7 @@ export class Partida {
     const faltan = new Set<TipoIngrediente>();
     for (const m of this.estado.menu) {
       const receta = this.balance.recetas.find((r) => r.id === m.recetaId)!;
-      for (const c of receta.componentes) {
+      for (const c of receta.componentes as { tipo: string }[]) {
         if (this.inventario.cantidad(c.tipo as TipoIngrediente) === 0) faltan.add(c.tipo as TipoIngrediente);
       }
     }
@@ -211,8 +241,22 @@ export class Partida {
       inventario: this.inventario,
       cuenta: this.estado,
       reputacion: this.reputacion,
+      mods: this.modificadores,
+      ampliado: this.ampliado,
+      personal: this.estado.personal,
     });
     return this.jornada;
+  }
+
+  /** Aplica a la jornada en curso lo comprado durante la preparación. */
+  private refrescarJornada(): void {
+    const j = this.jornada;
+    if (!j) return;
+    j.ctx.mods = this.modificadores;
+    j.ctx.ampliado = this.ampliado;
+    j.ctx.personal = this.estado.personal;
+    j.sincronizarLocal();
+    j.plantilla.sincronizar();
   }
 
   /** Cierra la jornada terminada: gastos, caducidad, reputación y quiebra. */
@@ -225,10 +269,16 @@ export class Partida {
     const dia = e.dia;
     const reputacionAntes = this.reputacion;
 
-    const alquiler = dia > e.alquilerPrepagadoHasta ? g.alquilerDiario : 0;
+    const alquiler = dia > e.alquilerPrepagadoHasta ? this.local.alquiler : 0;
     const fuegos = r.estaciones.filter((s) => s.tipo === 'plancha' || s.tipo === 'freidora' || s.tipo === 'olla').length;
-    const electricidad = Math.round((g.electricidadBase + g.electricidadPorFuego * fuegos) * 100) / 100;
-    e.caja = Math.round((e.caja - alquiler - electricidad) * 100) / 100;
+    const luces = this.decoracionComprada().reduce((t, d) => t + d.luz, 0);
+    const electricidad = Math.round((g.electricidadBase + g.electricidadPorFuego * fuegos + luces) * 100) / 100;
+    const finiquitos = e.finiquitos ?? 0;
+    e.finiquitos = 0;
+    const salarios = e.personal.reduce((t, x) => t + x.salario, 0) + finiquitos;
+    for (const x of e.personal) x.dias += 1;
+    e.caja = Math.round((e.caja - alquiler - electricidad - (salarios - finiquitos)) * 100) / 100;
+    const compras = Math.round((e.comprasPendientes + r.stats.costeBebidas) * 100) / 100;
 
     const valorUnidad = (tipo: TipoIngrediente) =>
       Partida.infoMercado(this.balance, tipo).precioPaquete / this.balance.mercado.unidadesPorPaquete;
@@ -243,7 +293,7 @@ export class Partida {
 
     e.resenas.push(...r.resenas);
     const beneficio =
-      Math.round((r.stats.ventas + r.stats.propinas - e.comprasPendientes - alquiler - electricidad) * 100) / 100;
+      Math.round((r.stats.ventas + r.stats.propinas - compras - alquiler - electricidad - salarios) * 100) / 100;
     e.cierresNegativos = e.caja < 0 ? e.cierresNegativos + 1 : 0;
 
     const reputacionDespues = this.reputacion;
@@ -260,7 +310,7 @@ export class Partida {
     if (sobrantes.length > 0) avisos.push(`Quedaron ${sobrantes.length} ingredientes sin usar en la cocina`);
     if (e.caja < 0) avisos.push(`Caja en negativo (${e.cierresNegativos}/${q.cierresNegativosSeguidos} antes de la quiebra)`);
     else if (e.caja < q.avisoCaja) avisos.push('Queda poco dinero en caja');
-    if (dia + 1 === e.alquilerPrepagadoHasta + 1) avisos.push(`Desde mañana se paga alquiler: ${g.alquilerDiario} € al día`);
+    if (dia + 1 === e.alquilerPrepagadoHasta + 1) avisos.push(`Desde mañana se paga alquiler: ${this.local.alquiler} € al día`);
     const caducanManana = this.inventario.caducanHoy(dia + 1);
     if (caducanManana.length) {
       avisos.push(`Caduca mañana: ${caducanManana.map((c) => `${c.cantidad} ${Partida.infoMercado(this.balance, c.tipo).nombre.toLowerCase()}`).join(', ')}`);
@@ -272,7 +322,8 @@ export class Partida {
       perdidos: r.stats.perdidos,
       ventas: r.stats.ventas,
       propinas: r.stats.propinas,
-      compras: e.comprasPendientes,
+      compras,
+      salarios,
       alquiler,
       electricidad,
       desperdicio: sobrantes.length,
@@ -301,6 +352,203 @@ export class Partida {
   }
 
   // ---------------------------------------------------------------------------
+  // Gestión (fase 2): licencias, mejoras, decoración, local y personal.
+  // Todo se compra con la cocina cerrada o en la preparación.
+
+  get gestionAbierta(): boolean {
+    return this.menuEditable;
+  }
+
+  private pagar(precio: number): ResultadoCompra {
+    if (this.estado.quebrado) return { ok: false, motivo: 'El restaurante ha quebrado' };
+    if (!this.gestionAbierta) return { ok: false, motivo: 'Solo se puede durante la preparación' };
+    if (precio > this.estado.caja) return { ok: false, motivo: 'No hay dinero suficiente en caja' };
+    this.estado.caja -= precio;
+    return { ok: true, coste: precio };
+  }
+
+  get licencias(): Licencia[] {
+    return this.balance.licencias;
+  }
+
+  tieneLicencia(id: string): boolean {
+    return this.estado.licencias.includes(id);
+  }
+
+  recetaConLicencia(recetaId: string): boolean {
+    return this.balance.licencias.some((l) => this.tieneLicencia(l.id) && (l.recetas as string[]).includes(recetaId));
+  }
+
+  /** Motivo por el que no se puede comprar la licencia, o null. */
+  motivoLicencia(id: string): string | null {
+    const l = this.balance.licencias.find((x) => x.id === id);
+    if (!l) return 'Licencia desconocida';
+    if (this.tieneLicencia(id)) return 'Ya la tienes';
+    if (this.reputacion < l.reputacion) return `Necesitas ${l.reputacion.toString().replace('.', ',')}★ de reputación`;
+    return null;
+  }
+
+  comprarLicencia(id: string): ResultadoCompra {
+    const motivo = this.motivoLicencia(id);
+    if (motivo) return { ok: false, motivo };
+    const l = this.balance.licencias.find((x) => x.id === id)!;
+    const r = this.pagar(l.precio);
+    if (r.ok) this.estado.licencias.push(id);
+    return r;
+  }
+
+  get mejoras(): Mejora[] {
+    return this.balance.mejoras as Mejora[];
+  }
+
+  nivelMejora(id: string): number {
+    return this.estado.mejoras[id] ?? 0;
+  }
+
+  /** Valor del nivel comprado de una mejora, o `base` si no se ha comprado. */
+  valorMejora(id: string, base: number): number {
+    const n = this.nivelMejora(id);
+    if (n === 0) return base;
+    return this.mejoras.find((m) => m.id === id)!.niveles[n - 1].valor;
+  }
+
+  comprarMejora(id: string): ResultadoCompra {
+    const m = this.mejoras.find((x) => x.id === id);
+    if (!m) return { ok: false, motivo: 'Mejora desconocida' };
+    const n = this.nivelMejora(id);
+    if (n >= m.niveles.length) return { ok: false, motivo: 'Ya está al máximo' };
+    const r = this.pagar(m.niveles[n].precio);
+    if (r.ok) {
+      this.estado.mejoras[id] = n + 1;
+      this.refrescarJornada();
+    }
+    return r;
+  }
+
+  decoracionComprada(): Balance['decoracion'] {
+    return this.balance.decoracion.filter((d) => this.estado.decoracion.includes(d.id));
+  }
+
+  get ambiente(): number {
+    return this.decoracionComprada().reduce((t, d) => t + d.ambiente, 0);
+  }
+
+  comprarDecoracion(id: string): ResultadoCompra {
+    const d = this.balance.decoracion.find((x) => x.id === id);
+    if (!d) return { ok: false, motivo: 'Decoración desconocida' };
+    if (this.estado.decoracion.includes(id)) return { ok: false, motivo: 'Ya la tienes' };
+    const r = this.pagar(d.precio);
+    if (r.ok) {
+      this.estado.decoracion.push(id);
+      this.refrescarJornada();
+    }
+    return r;
+  }
+
+  get modificadores(): Modificadores {
+    const nivelFregadero = this.nivelMejora('fregadero');
+    const fregadero = this.mejoras.find((m) => m.id === 'fregadero');
+    const mobiliario = this.nivelMejora('mobiliario');
+    const mueble = mobiliario ? this.mejoras.find((m) => m.id === 'mobiliario')!.niveles[mobiliario - 1] : null;
+    return {
+      corte: this.valorMejora('cuchillos', 1),
+      coccion: this.valorMejora('fogones', 1),
+      fregado: this.valorMejora('fregadero', 1),
+      lavavajillas: !!(nivelFregadero && fregadero?.niveles[nivelFregadero - 1].automatico),
+      paciencia: mueble?.valor ?? 0,
+      propina: mueble?.propina ?? 0,
+      ambiente: this.ambiente,
+    };
+  }
+
+  get local(): Local {
+    return this.balance.locales.find((l) => l.id === this.estado.local) ?? this.balance.locales[0];
+  }
+
+  get ampliado(): boolean {
+    return this.local.id !== this.balance.locales[0].id;
+  }
+
+  /** Siguiente local al que se puede ampliar, si lo hay. */
+  get siguienteLocal(): Local | null {
+    const i = this.balance.locales.findIndex((l) => l.id === this.local.id);
+    return this.balance.locales[i + 1] ?? null;
+  }
+
+  ampliar(): ResultadoCompra {
+    const sig = this.siguienteLocal;
+    if (!sig) return { ok: false, motivo: 'Ya tienes el local más grande' };
+    if (this.reputacion < sig.reputacion) return { ok: false, motivo: `Necesitas ${sig.reputacion}★ de reputación` };
+    const r = this.pagar(sig.precio);
+    if (r.ok) {
+      this.estado.local = sig.id;
+      this.refrescarJornada();
+    }
+    return r;
+  }
+
+  /** Candidatos del tablón de empleo de hoy (deterministas por semilla y día). */
+  candidatos(): Empleado[] {
+    const cfg = this.balance.personal;
+    const rng = createSeededRandom(this.estado.semilla * 7 + this.dia * 104729);
+    const lista: Empleado[] = [];
+    const colores = [0x2b3a4a, 0x7a3b5e, 0x3d6b4f, 0x8a5a2b, 0x4a4f8a, 0x6b2f2f];
+    for (let i = 0; i < cfg.maxCandidatos; i += 1) {
+      const rol = cfg.roles[Math.floor(rng() * cfg.roles.length)];
+      const velocidad = Math.round((1 + (rng() * 2 - 1) * cfg.variacion) * 100) / 100;
+      const destreza = Math.round((1 + (rng() * 2 - 1) * cfg.variacion) * 100) / 100;
+      const salario = Math.round(rol.salarioBase * (velocidad + destreza) / 2);
+      lista.push({
+        id: `d${this.dia}-${i}`,
+        nombre: cfg.nombres[Math.floor(rng() * cfg.nombres.length)],
+        rol: rol.id as RolEmpleado,
+        velocidad,
+        destreza,
+        salario,
+        dias: 0,
+        color: colores[Math.floor(rng() * colores.length)],
+      });
+    }
+    return lista.filter((c) => !this.estado.personal.some((e) => e.id === c.id));
+  }
+
+  contratar(id: string): ResultadoCompra {
+    if (!this.gestionAbierta) return { ok: false, motivo: 'Solo se contrata durante la preparación' };
+    if (this.estado.personal.length >= this.local.maxPersonal) {
+      return { ok: false, motivo: `En este local caben ${this.local.maxPersonal} empleados: amplía para contratar más` };
+    }
+    const c = this.candidatos().find((x) => x.id === id);
+    if (!c) return { ok: false, motivo: 'Ese candidato ya no está' };
+    this.estado.personal.push(c);
+    this.refrescarJornada();
+    return { ok: true, coste: 0 };
+  }
+
+  /** Despedir: se le paga el día en curso. */
+  despedir(id: string): ResultadoCompra {
+    if (!this.gestionAbierta) return { ok: false, motivo: 'Solo se despide durante la preparación' };
+    const i = this.estado.personal.findIndex((e) => e.id === id);
+    if (i < 0) return { ok: false, motivo: 'No trabaja aquí' };
+    const [e] = this.estado.personal.splice(i, 1);
+    this.estado.caja -= e.salario;
+    this.estado.finiquitos = (this.estado.finiquitos ?? 0) + e.salario;
+    this.refrescarJornada();
+    return { ok: true, coste: e.salario };
+  }
+
+  /** Partidas de la fase 1: se les da la licencia de lo que ya tenían en el menú. */
+  private static migrarV1(balance: Balance, estado: EstadoPartida): void {
+    const menu = estado.menu.map((m) => m.recetaId);
+    estado.licencias = balance.licencias.filter((l) => l.precio === 0 || (l.recetas as string[]).some((r) => menu.includes(r))).map((l) => l.id);
+    estado.mejoras = {};
+    estado.decoracion = [];
+    estado.local = balance.locales[0].id;
+    estado.personal = [];
+    for (const h of estado.historial) h.salarios ??= 0;
+    estado.version = 2;
+  }
+
+  // ---------------------------------------------------------------------------
   // Guardado
 
   serializar(): string {
@@ -311,7 +559,9 @@ export class Partida {
     if (!json) return null;
     try {
       const estado = JSON.parse(json) as EstadoPartida;
-      if (estado?.version !== 1 || typeof estado.dia !== 'number' || !Array.isArray(estado.inventario)) return null;
+      if (typeof estado?.dia !== 'number' || !Array.isArray(estado.inventario)) return null;
+      if ((estado.version as number) === 1) Partida.migrarV1(balance, estado);
+      if (estado.version !== 2) return null;
       return new Partida(balance, layout, estado);
     } catch {
       return null;

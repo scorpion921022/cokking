@@ -1279,3 +1279,160 @@ kbd {
     display: none;
   }
 }
+
+/* Fase 2: licencias, personal y local */
+.tarjeta.panel h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 14px 0 6px;
+  font-size: 0.95rem;
+}
+
+.tarjeta.panel h3 small {
+  color: #7a6d5c;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.panel-pestanas {
+  flex-wrap: wrap;
+}
+
+.panel-nota {
+  margin: 10px 0 0;
+  color: #7a6d5c;
+  font-size: 0.8rem;
+}
+
+.lista-gestion li {
+  opacity: 1;
+}
+
+.lista-gestion li.vacio {
+  color: #7a6d5c;
+  font-size: 0.85rem;
+}
+
+.lista-gestion .detalle,
+.lista-gestion small,
+.lista-gestion .stats {
+  display: block;
+  color: #6b604f;
+  font-size: 0.8rem;
+}
+
+.lista-gestion small.malo {
+  color: var(--rojo);
+}
+
+.lista-gestion button {
+  min-width: 64px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--acento);
+  box-shadow: 0 2px 0 #b44a26;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lista-gestion button.secundario {
+  background: #b9ad99;
+  box-shadow: 0 2px 0 #968a75;
+}
+
+.lista-gestion button:disabled {
+  background: #cfc5b4;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.sello {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #dff1dd;
+  color: #2f8a3e;
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 1rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+}
+
+.medidor {
+  display: inline-block;
+  width: 46px;
+  height: 6px;
+  margin: 0 8px 0 4px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #e2d8c6;
+  vertical-align: 1px;
+}
+
+.medidor b {
+  display: block;
+  height: 100%;
+  background: var(--verde);
+}
+
+.salario {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  text-align: right;
+}
+
+.salario small {
+  margin-top: -3px;
+}
+
+.niveles {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.niveles i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d8cdb9;
+}
+
+.niveles i.lleno {
+  background: var(--acento);
+}
+
+.burbuja.empleado {
+  gap: 5px;
+  padding: 2px 8px;
+  background: rgba(255, 250, 240, 0.86);
+  font-size: 0.72rem;
+}
+
+.nombre-empleado {
+  color: #4a5d8a;
+}
+
+.tarjeta.panel {
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}

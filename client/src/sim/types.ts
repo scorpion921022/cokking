@@ -48,7 +48,10 @@ export type Plato = {
 
 export type Extintor = { clase: 'extintor' };
 
-export type Objeto = Ingrediente | Plato | Extintor;
+/** Vaso o taza servido directamente desde la máquina de bebidas. */
+export type Bebida = { clase: 'bebida'; tipo: string };
+
+export type Objeto = Ingrediente | Plato | Extintor | Bebida;
 
 export type TipoEstacion =
   | 'dispensador'
@@ -61,7 +64,8 @@ export type TipoEstacion =
   | 'platos'
   | 'extintor'
   | 'pase'
-  | 'basura';
+  | 'basura'
+  | 'bebidas';
 
 export const ESTACIONES_COCCION: TipoEstacion[] = ['plancha', 'freidora', 'olla'];
 
@@ -95,7 +99,11 @@ export type Mesa = {
   z: number;
   /** Platos sobre la mesa (servidos o sucios). */
   platos: Plato[];
+  /** Bebidas servidas que siguen en la mesa. */
+  bebidas: string[];
   clienteId: number | null;
+  /** Puntos de paso de los clientes antes de llegar a la silla (mesas del fondo). */
+  acceso: { x: number; z: number }[];
 };
 
 export type FaseCliente =
@@ -120,6 +128,7 @@ export type TipoCliente = {
   reputacionMinima: number;
   calidadMinima: number;
   soloPrimeraParte: number;
+  ambienteMinimo: number;
 };
 
 export type Cliente = {
@@ -176,7 +185,8 @@ export type EventoJuego =
   | { tipo: 'invalido'; motivo: string }
   | { tipo: 'abierto' }
   | { tipo: 'ultimosClientes' }
-  | { tipo: 'finJornada' };
+  | { tipo: 'finJornada' }
+  | { tipo: 'trabajo'; empleadoId: string; accion: string };
 
 export type Componente = { tipo: TipoIngrediente; estado: EstadoIngrediente };
 
@@ -185,6 +195,27 @@ export type Receta = {
   nombre: string;
   precio: number;
   componentes: Componente[];
+  /** Si es una bebida: tipo de vaso que da la máquina. */
+  bebida?: string;
+  /** Coste por unidad de la bebida (se paga al servirla). */
+  coste?: number;
+};
+
+export type RolEmpleado = 'camarero' | 'ayudante' | 'friegaplatos';
+
+/** Empleado bot contratado (se guarda en la partida). */
+export type Empleado = {
+  id: string;
+  nombre: string;
+  rol: RolEmpleado;
+  /** Multiplicador de velocidad al andar (≈0,75–1,25). */
+  velocidad: number;
+  /** Multiplicador de rapidez al trabajar (≈0,75–1,25). */
+  destreza: number;
+  salario: number;
+  dias: number;
+  /** Color de la ropa, para reconocerlo. */
+  color: number;
 };
 
 export type Proceso = {

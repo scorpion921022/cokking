@@ -75,6 +75,7 @@ export function platoQuemado(plato: Plato): boolean {
 export function nombreObjeto(objeto: Objeto | null): string {
   if (!objeto) return '';
   if (objeto.clase === 'extintor') return 'Extintor';
+  if (objeto.clase === 'bebida') return NOMBRE_BEBIDA[objeto.tipo] ?? 'Bebida';
   if (objeto.clase === 'plato') {
     if (objeto.sucio) return 'Plato sucio';
     if (objeto.contenido.length === 0) return 'Plato limpio';
@@ -94,6 +95,14 @@ const ETIQUETAS: Record<TipoIngrediente, Partial<Record<EstadoIngrediente, strin
   pasta: { crudo: 'Pasta seca', hervido: 'Pasta hervida', quemado: 'Pasta pegada' },
   arroz: { crudo: 'Arroz crudo', hervido: 'Arroz hervido', quemado: 'Arroz pegado' },
   frijoles: { crudo: 'Frijoles secos', hervido: 'Frijoles hervidos', quemado: 'Frijoles pegados' },
+};
+
+export const NOMBRE_BEBIDA: Record<string, string> = {
+  refresco: 'Refresco',
+  jugo: 'Jugo natural',
+  cafe: 'Café',
+  cerveza: 'Cerveza',
+  vino: 'Copa de vino',
 };
 
 export const NOMBRE_INGREDIENTE: Record<TipoIngrediente, string> = {

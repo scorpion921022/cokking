@@ -40,6 +40,12 @@ interface ThreeGameDiagnostics {
     resenas: number[];
     estaciones: Record<string, string | null>;
     zoom: number;
+    licencias: string[];
+    mejoras: Record<string, number>;
+    decoracion: string[];
+    ampliado: boolean;
+    personal: { id: string; rol: string; x: number; z: number; texto: string; mano: string | null }[];
+    mesas: number;
   };
 }
 

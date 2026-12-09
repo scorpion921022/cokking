@@ -4,10 +4,18 @@ import layout from '../config/layout.json';
 import { Inventario } from './Inventario';
 import { Partida } from './Partida';
 import type { Restaurant } from './Restaurant';
-import type { Balance, TipoIngrediente } from './types';
+import type { Balance, Empleado, TipoIngrediente } from './types';
 import { TIPOS_INGREDIENTE } from './types';
 
-type Opciones = { ajustes?: (b: Balance) => void; dia?: number; reputacion?: number; stock?: number; menu?: string[] };
+type Opciones = {
+  ajustes?: (b: Balance) => void;
+  dia?: number;
+  reputacion?: number;
+  stock?: number;
+  menu?: string[];
+  decoracion?: string[];
+  personal?: Empleado[];
+};
 
 function partida(op: Opciones = {}): Partida {
   const b: Balance = structuredClone(balance);
@@ -22,6 +30,8 @@ function partida(op: Opciones = {}): Partida {
     for (let i = 0; i < 40; i += 1) p.estado.resenas.push({ clienteId: 0, dia: 0, estrellas: op.reputacion, motivo: '' });
   }
   if (op.menu) p.estado.menu = op.menu.map((recetaId) => ({ recetaId, factor: 1 }));
+  if (op.decoracion) p.estado.decoracion = op.decoracion;
+  if (op.personal) p.estado.personal = op.personal;
   return p;
 }
 
@@ -204,7 +214,7 @@ describe('Jornada – clientes', () => {
   });
 
   it('el gourmet no da más de 2★ si la calidad no llega al mínimo', () => {
-    const r = jornada({ dia: 5, reputacion: 4 });
+    const r = jornada({ dia: 5, reputacion: 4, decoracion: ['lamparas'] });
     const c = sentarYPedir(r, ['ensalada'], 'gourmet');
     avanzar(r, 60); // tarda: la calidad baja de 80
     hacerEnsalada(r);
@@ -219,7 +229,9 @@ describe('Jornada – clientes', () => {
     expect(jornada({ dia: 1 }).tiposDisponibles().map((t) => t.id)).toEqual(['normal']);
     expect(jornada({ dia: 3 }).tiposDisponibles().map((t) => t.id)).toEqual(['normal', 'prisa', 'pareja']);
     expect(jornada({ dia: 4, reputacion: 3 }).tiposDisponibles().map((t) => t.id)).not.toContain('gourmet');
-    expect(jornada({ dia: 4, reputacion: 4 }).tiposDisponibles().map((t) => t.id)).toContain('gourmet');
+    expect(jornada({ dia: 4, reputacion: 4 }).tiposDisponibles().map((t) => t.id)).not.toContain('gourmet');
+    // El gourmet además exige ambiente (decoración).
+    expect(jornada({ dia: 4, reputacion: 4, decoracion: ['lamparas'] }).tiposDisponibles().map((t) => t.id)).toContain('gourmet');
   });
 
   it('más reputación trae más clientes y con los días son menos pacientes', () => {
@@ -306,7 +318,7 @@ describe('Partida – economía', () => {
     r4.abrir();
     r4.tiempo = r4.duracion;
     avanzar(r4, 1);
-    expect(p.cerrarDia().alquiler).toBe(balance.gastos.alquilerDiario);
+    expect(p.cerrarDia().alquiler).toBe(balance.locales[0].alquiler);
   });
 
   it('compra paquetes, cobra recargo urgente en servicio y no gasta lo que no hay', () => {
@@ -398,6 +410,8 @@ describe('Partida – economía', () => {
     expect(p.cambiarPrecio('ensalada', 1)).toBe(true);
     expect(p.precioMenu('ensalada')).toBe(Math.round(8 * 1.1));
     expect(p.cambiarPrecio('ensalada', 10)).toBe(false);
+    expect(p.alternarReceta('tostones')).toBe(false); // sin licencia
+    p.estado.licencias.push('criolla');
     expect(p.alternarReceta('tostones')).toBe(true);
     expect(p.estado.menu.map((m) => m.recetaId)).toContain('tostones');
     p.empezarDia().abrir();
@@ -425,5 +439,241 @@ describe('Inventario', () => {
     expect(inv.sacar('tomate')).toBe(5);
     expect(inv.cantidad('tomate')).toBe(1);
     expect(inv.sacar('carne')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fase 2: gestión
+
+function empleado(rol: Empleado['rol'], extra: Partial<Empleado> = {}): Empleado {
+  return { id: `e-${rol}`, nombre: 'Prueba', rol, velocidad: 1, destreza: 1, salario: 20, dias: 0, color: 0x333333, ...extra };
+}
+
+function cerrarJornada(p: Partida) {
+  const r = p.jornada ?? p.empezarDia();
+  if (r.fase === 'preparacion') r.abrir();
+  r.tiempo = r.duracion;
+  avanzar(r, 1);
+  return p.cerrarDia();
+}
+
+describe('Fase 2 – licencias y bebidas', () => {
+  it('empieza con los platos básicos y compra licencias con reputación y dinero', () => {
+    const p = Partida.nueva(balance, layout, 3);
+    expect(p.estado.menu.map((m) => m.recetaId)).toEqual(['ensalada', 'sandwich']);
+    expect(p.alternarReceta('hamburguesa')).toBe(false);
+    p.estado.caja = 1000;
+    expect(p.comprarLicencia('rapida').ok).toBe(true);
+    expect(p.alternarReceta('hamburguesa')).toBe(true);
+    // La comida criolla pide 3★: con mala reputación no se vende.
+    for (let i = 0; i < 20; i += 1) p.estado.resenas.push({ clienteId: 0, dia: 1, estrellas: 2, motivo: '' });
+    expect(p.comprarLicencia('criolla')).toEqual({ ok: false, motivo: 'Necesitas 3★ de reputación' });
+  });
+
+  it('las licencias no se compran con el restaurante abierto', () => {
+    const p = partida();
+    p.empezarDia().abrir();
+    expect(p.comprarLicencia('refrescos').ok).toBe(false);
+  });
+
+  it('la máquina da la bebida, se cobra su coste y se sirve a quien la pidió', () => {
+    const r = jornada({ menu: ['ensalada', 'refresco', 'jugo'] });
+    const caja = r.ctx.cuenta.caja;
+    const c = sentarYPedir(r, ['ensalada', 'jugo']);
+    r.tomarDe('bebidas', 0);
+    expect(r.enMano).toEqual({ clase: 'bebida', tipo: 'refresco' });
+    r.interactuar(c.mesaId!);
+    expect(r.enMano).not.toBeNull(); // no pidió refresco
+    r.interactuar('bebidas'); // devolverlo recupera el coste
+    expect(r.ctx.cuenta.caja).toBeCloseTo(caja);
+    r.tomarDe('bebidas', 1);
+    r.interactuar(c.mesaId!);
+    expect(r.mesa(c.mesaId!)!.bebidas).toEqual(['jugo']);
+    expect(c.fase).toBe('esperandoComida');
+    hacerEnsalada(r);
+    r.interactuar(c.mesaId!);
+    expect(c.fase).toBe('comiendo');
+    expect(r.stats.costeBebidas).toBe(1);
+  });
+
+  it('con bebidas en el menú algunos clientes piden una', () => {
+    const r = jornada({ menu: ['ensalada', 'refresco'] });
+    const pedidos = Array.from({ length: 12 }, () => r.crearCliente(undefined, 'normal').pedido);
+    expect(pedidos.some((p) => p.includes('refresco'))).toBe(true);
+    expect(pedidos.every((p) => p.includes('ensalada'))).toBe(true);
+  });
+});
+
+describe('Fase 2 – personal', () => {
+  it('el camarero toma nota, sirve lo que hay en el pase, cobra y recoge la mesa', () => {
+    const r = jornada({ personal: [empleado('camarero')] });
+    expect(r.plantilla.bots).toHaveLength(1);
+    const c = r.crearCliente(['ensalada'], 'normal');
+    avanzar(r, 20);
+    expect(c.fase).toBe('esperandoComida');
+
+    hacerEnsalada(r);
+    r.interactuar('pase-1');
+    expect(r.enMano).toBeNull();
+    avanzar(r, 25);
+    expect(c.servidos).toHaveLength(1);
+    avanzar(r, 40);
+    expect(r.stats.atendidos).toBe(1);
+    // Al final lleva el plato sucio al fregadero.
+    avanzar(r, 20);
+    expect(r.mesa(c.mesaId!)!.platos).toHaveLength(0);
+    expect(r.estacion('fregadero')!.pila).toBe(1);
+  });
+
+  it('el camarero sirve las bebidas pedidas', () => {
+    const r = jornada({ menu: ['ensalada', 'refresco'], personal: [empleado('camarero')] });
+    const c = r.crearCliente(['ensalada', 'refresco'], 'normal');
+    avanzar(r, 40);
+    expect(r.mesa(c.mesaId!)!.bebidas).toEqual(['refresco']);
+  });
+
+  it('el ayudante corta lo que hay en las tablas y el friegaplatos friega', () => {
+    const r = jornada({ personal: [empleado('ayudante'), empleado('friegaplatos', { id: 'f' })] });
+    coger(r, 'tomate');
+    r.interactuar('tabla-1');
+    r.estacion('fregadero')!.pila = 2;
+    avanzar(r, 20);
+    expect(r.estacion('tabla-1')!.objeto).toMatchObject({ tipo: 'tomate', estado: 'cortado' });
+    expect(r.estacion('fregadero')!.pila).toBe(0);
+  });
+
+  it('los bots no ensucian los avisos del jugador', () => {
+    const r = jornada({ personal: [empleado('camarero')] });
+    r.crearCliente(['ensalada'], 'normal');
+    r.sacarEventos();
+    avanzar(r, 15);
+    expect(r.sacarEventos().some((e) => e.tipo === 'coger' || e.tipo === 'invalido')).toBe(false);
+  });
+
+  it('contratar y despedir: salarios en el cierre y límite del local', () => {
+    const p = partida();
+    const candidatos = p.candidatos();
+    expect(candidatos.length).toBe(balance.personal.maxCandidatos);
+    expect(p.contratar(candidatos[0].id).ok).toBe(true);
+    expect(p.contratar(candidatos[1].id).ok).toBe(true);
+    expect(p.contratar(candidatos[2].id)).toMatchObject({ ok: false });
+    expect(p.candidatos().map((c) => c.id)).not.toContain(candidatos[0].id);
+    const r = p.empezarDia();
+    expect(r.plantilla.bots).toHaveLength(2);
+    expect(p.despedir(candidatos[1].id).ok).toBe(true);
+    expect(r.plantilla.bots).toHaveLength(1);
+    const resumen = cerrarJornada(p);
+    expect(resumen.salarios).toBe(candidatos[0].salario + candidatos[1].salario);
+    expect(p.estado.personal[0].dias).toBe(1);
+  });
+
+  it('el salario sigue a las cualidades del candidato', () => {
+    const p = partida();
+    for (const c of p.candidatos()) {
+      const base = balance.personal.roles.find((x) => x.id === c.rol)!.salarioBase;
+      expect(c.salario).toBe(Math.round((base * (c.velocidad + c.destreza)) / 2));
+    }
+  });
+});
+
+describe('Fase 2 – mejoras, ambiente y ampliación', () => {
+  it('los cuchillos cortan más rápido y los fogones cocinan antes sin quemar antes', () => {
+    const lenta = jornada();
+    const p = partida();
+    p.estado.caja = 1000;
+    p.comprarMejora('cuchillos');
+    p.comprarMejora('fogones');
+    const rapida = p.empezarDia();
+    for (const r of [lenta, rapida]) {
+      coger(r, 'tomate');
+      r.interactuar('tabla-1');
+      r.usar('tabla-1', 1);
+    }
+    expect((rapida.estacion('tabla-1')!.objeto as { corte: number }).corte).toBeGreaterThan((lenta.estacion('tabla-1')!.objeto as { corte: number }).corte);
+
+    coger(rapida, 'carne');
+    rapida.interactuar('plancha');
+    const proceso = balance.procesos.find((x) => x.estacion === 'plancha')!;
+    avanzar(rapida, proceso.segundos / 1.25 + 0.3);
+    expect(rapida.estacion('plancha')!.objeto).toMatchObject({ estado: 'cocinado' });
+    avanzar(rapida, proceso.quemaTras! - 1);
+    expect(rapida.estacion('plancha')!.objeto).toMatchObject({ estado: 'cocinado' });
+  });
+
+  it('las mejoras suben de nivel y no pasan del máximo', () => {
+    const p = partida();
+    p.estado.caja = 1000;
+    expect(p.comprarMejora('fregadero').ok).toBe(true);
+    expect(p.comprarMejora('fregadero').ok).toBe(true);
+    expect(p.comprarMejora('fregadero').ok).toBe(false);
+    expect(p.modificadores.lavavajillas).toBe(true);
+    const r = p.empezarDia();
+    r.estacion('fregadero')!.pila = 1;
+    avanzar(r, 5);
+    expect(r.estacion('fregadero')!.pila).toBe(0);
+  });
+
+  it('las neveras mejoradas alargan la caducidad de los frescos', () => {
+    const p = partida();
+    p.estado.caja = 1000;
+    p.estado.inventario.length = 0;
+    p.comprarMejora('nevera');
+    p.comprar('carne');
+    p.comprar('pasta');
+    const carne = p.estado.inventario.find((l) => l.tipo === 'carne')!;
+    const pasta = p.estado.inventario.find((l) => l.tipo === 'pasta')!;
+    expect(carne.caduca).toBe(3);
+    expect(pasta.caduca).toBe(20);
+  });
+
+  it('el ambiente y el mobiliario hacen a los clientes más pacientes', () => {
+    const normal = jornada().crearCliente(['ensalada'], 'normal');
+    const p = partida({ decoracion: ['plantas', 'lamparas'] });
+    p.estado.mejoras.mobiliario = 2;
+    const comodo = p.empezarDia().crearCliente(['ensalada'], 'normal');
+    expect(comodo.factorPaciencia).toBeCloseTo(normal.factorPaciencia * (1 + 0.1 + 3 * balance.ambiente.pacienciaPorPunto));
+  });
+
+  it('la decoración con luz sube la factura eléctrica', () => {
+    const base = cerrarJornada(partida()).electricidad;
+    const p = partida({ decoracion: ['lamparas'] });
+    expect(cerrarJornada(p).electricidad).toBeCloseTo(base + 2);
+  });
+
+  it('ampliar el local añade mesas, más plazas de personal y más alquiler', () => {
+    const p = partida();
+    p.estado.caja = 1000;
+    const r = p.empezarDia();
+    expect(r.mesas).toHaveLength(3);
+    expect(p.ampliar().ok).toBe(true);
+    expect(r.mesas).toHaveLength(3 + layout.ampliacion.mesas.length);
+    expect(p.local.maxPersonal).toBe(4);
+    p.estado.dia = 5;
+    expect(cerrarJornada(p).alquiler).toBe(balance.locales[1].alquiler);
+  });
+
+  it('los clientes llegan a las mesas del fondo por su pasillo', () => {
+    const p = partida();
+    p.estado.local = 'mediano';
+    const r = p.empezarDia();
+    r.abrir();
+    for (const m of r.mesas.slice(0, 6)) m.clienteId = 999;
+    const c = r.crearCliente(['ensalada'], 'normal');
+    expect(c.mesaId).toBe('mesa-7');
+    avanzar(r, 30);
+    expect(c.fase).toBe('pidiendo');
+    const mesa = r.mesa('mesa-7')!;
+    expect(c.x).toBeCloseTo(mesa.x);
+    expect(c.z).toBeCloseTo(mesa.z + 0.75);
+  });
+
+  it('las partidas de la fase 1 se migran con licencias para su menú', () => {
+    const v1 = { ...partida().estado, version: 1, menu: [{ recetaId: 'hamburguesa', factor: 1 }] } as Record<string, unknown>;
+    for (const k of ['licencias', 'mejoras', 'decoracion', 'local', 'personal']) delete v1[k];
+    const p = Partida.cargar(balance, layout, JSON.stringify(v1))!;
+    expect(p.estado.version).toBe(2);
+    expect(p.tieneLicencia('rapida')).toBe(true);
+    expect(p.tieneLicencia('basicos')).toBe(true);
+    expect(p.tieneLicencia('criolla')).toBe(false);
   });
 });

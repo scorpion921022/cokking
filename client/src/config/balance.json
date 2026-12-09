@@ -1,12 +1,23 @@
 {
   "partida": {
-    "cajaInicial": 60,
+    "cajaInicial": 80,
     "diasAlquilerPrepagado": 3,
     "reputacionInicial": 3,
     "pesoReputacionInicial": 3,
     "resenasParaReputacion": 20,
-    "menuInicial": ["ensalada", "sandwich", "hamburguesa"],
-    "stockInicial": { "lechuga": 10, "tomate": 10, "pan": 8, "queso": 5, "carne": 5 }
+    "menuInicial": [
+      "ensalada",
+      "sandwich"
+    ],
+    "stockInicial": {
+      "lechuga": 10,
+      "tomate": 10,
+      "pan": 8,
+      "queso": 5
+    },
+    "licenciasIniciales": [
+      "basicos"
+    ]
   },
   "jornada": {
     "segundosPreparacion": 120,
@@ -18,7 +29,6 @@
     "variacionIntervalo": 0.25
   },
   "gastos": {
-    "alquilerDiario": 70,
     "electricidadBase": 8,
     "electricidadPorFuego": 1.5
   },
@@ -50,45 +60,219 @@
     "maxIngredientesPlato": 4
   },
   "procesos": [
-    { "estacion": "tabla", "tipo": "tomate", "de": "crudo", "a": "cortado", "segundos": 1.8, "manual": true },
-    { "estacion": "tabla", "tipo": "lechuga", "de": "crudo", "a": "cortado", "segundos": 1.8, "manual": true },
-    { "estacion": "tabla", "tipo": "queso", "de": "crudo", "a": "cortado", "segundos": 1.4, "manual": true },
-    { "estacion": "tabla", "tipo": "papa", "de": "crudo", "a": "cortado", "segundos": 2.0, "manual": true },
-    { "estacion": "tabla", "tipo": "platano", "de": "crudo", "a": "cortado", "segundos": 1.6, "manual": true },
-    { "estacion": "plancha", "tipo": "carne", "de": "crudo", "a": "cocinado", "segundos": 8, "quemaTras": 7 },
-    { "estacion": "freidora", "tipo": "papa", "de": "cortado", "a": "frito", "segundos": 7, "quemaTras": 6 },
-    { "estacion": "freidora", "tipo": "platano", "de": "cortado", "a": "frito", "segundos": 6, "quemaTras": 6 },
-    { "estacion": "olla", "tipo": "pasta", "de": "crudo", "a": "hervido", "segundos": 9, "quemaTras": 10 },
-    { "estacion": "olla", "tipo": "arroz", "de": "crudo", "a": "hervido", "segundos": 10, "quemaTras": 10 },
-    { "estacion": "olla", "tipo": "frijoles", "de": "crudo", "a": "hervido", "segundos": 10, "quemaTras": 10 }
+    {
+      "estacion": "tabla",
+      "tipo": "tomate",
+      "de": "crudo",
+      "a": "cortado",
+      "segundos": 1.8,
+      "manual": true
+    },
+    {
+      "estacion": "tabla",
+      "tipo": "lechuga",
+      "de": "crudo",
+      "a": "cortado",
+      "segundos": 1.8,
+      "manual": true
+    },
+    {
+      "estacion": "tabla",
+      "tipo": "queso",
+      "de": "crudo",
+      "a": "cortado",
+      "segundos": 1.4,
+      "manual": true
+    },
+    {
+      "estacion": "tabla",
+      "tipo": "papa",
+      "de": "crudo",
+      "a": "cortado",
+      "segundos": 2.0,
+      "manual": true
+    },
+    {
+      "estacion": "tabla",
+      "tipo": "platano",
+      "de": "crudo",
+      "a": "cortado",
+      "segundos": 1.6,
+      "manual": true
+    },
+    {
+      "estacion": "plancha",
+      "tipo": "carne",
+      "de": "crudo",
+      "a": "cocinado",
+      "segundos": 8,
+      "quemaTras": 7
+    },
+    {
+      "estacion": "freidora",
+      "tipo": "papa",
+      "de": "cortado",
+      "a": "frito",
+      "segundos": 7,
+      "quemaTras": 6
+    },
+    {
+      "estacion": "freidora",
+      "tipo": "platano",
+      "de": "cortado",
+      "a": "frito",
+      "segundos": 6,
+      "quemaTras": 6
+    },
+    {
+      "estacion": "olla",
+      "tipo": "pasta",
+      "de": "crudo",
+      "a": "hervido",
+      "segundos": 9,
+      "quemaTras": 10
+    },
+    {
+      "estacion": "olla",
+      "tipo": "arroz",
+      "de": "crudo",
+      "a": "hervido",
+      "segundos": 10,
+      "quemaTras": 10
+    },
+    {
+      "estacion": "olla",
+      "tipo": "frijoles",
+      "de": "crudo",
+      "a": "hervido",
+      "segundos": 10,
+      "quemaTras": 10
+    }
   ],
   "mercado": {
     "variacionPrecio": 0.15,
     "recargoUrgente": 0.4,
     "unidadesPorPaquete": 5,
     "ingredientes": {
-      "carne": { "nombre": "Carne", "precioPaquete": 8, "caducidadDias": 2 },
-      "tomate": { "nombre": "Tomate", "precioPaquete": 2, "caducidadDias": 3 },
-      "lechuga": { "nombre": "Lechuga", "precioPaquete": 3, "caducidadDias": 2 },
-      "queso": { "nombre": "Queso", "precioPaquete": 4, "caducidadDias": 4 },
-      "pan": { "nombre": "Pan", "precioPaquete": 2, "caducidadDias": 2 },
-      "papa": { "nombre": "Papa", "precioPaquete": 2, "caducidadDias": 6 },
-      "platano": { "nombre": "Plátano", "precioPaquete": 2, "caducidadDias": 4 },
-      "pasta": { "nombre": "Pasta", "precioPaquete": 2, "caducidadDias": 20 },
-      "arroz": { "nombre": "Arroz", "precioPaquete": 2, "caducidadDias": 20 },
-      "frijoles": { "nombre": "Frijoles", "precioPaquete": 2, "caducidadDias": 20 }
+      "carne": {
+        "nombre": "Carne",
+        "precioPaquete": 8,
+        "caducidadDias": 2
+      },
+      "tomate": {
+        "nombre": "Tomate",
+        "precioPaquete": 2,
+        "caducidadDias": 3
+      },
+      "lechuga": {
+        "nombre": "Lechuga",
+        "precioPaquete": 3,
+        "caducidadDias": 2
+      },
+      "queso": {
+        "nombre": "Queso",
+        "precioPaquete": 4,
+        "caducidadDias": 4
+      },
+      "pan": {
+        "nombre": "Pan",
+        "precioPaquete": 2,
+        "caducidadDias": 2
+      },
+      "papa": {
+        "nombre": "Papa",
+        "precioPaquete": 2,
+        "caducidadDias": 6
+      },
+      "platano": {
+        "nombre": "Plátano",
+        "precioPaquete": 2,
+        "caducidadDias": 4
+      },
+      "pasta": {
+        "nombre": "Pasta",
+        "precioPaquete": 2,
+        "caducidadDias": 20
+      },
+      "arroz": {
+        "nombre": "Arroz",
+        "precioPaquete": 2,
+        "caducidadDias": 20
+      },
+      "frijoles": {
+        "nombre": "Frijoles",
+        "precioPaquete": 2,
+        "caducidadDias": 20
+      }
     }
   },
   "clientes": {
     "velocidadAndar": 1.7,
     "segundosComiendo": 6,
-    "paciencia": { "cola": 30, "pedir": 35, "comida": 95, "cuenta": 30 },
+    "paciencia": {
+      "cola": 30,
+      "pedir": 35,
+      "comida": 95,
+      "cuenta": 30
+    },
     "propinaMaxima": 0.3,
     "tipos": [
-      { "id": "normal", "nombre": "Cliente", "peso": 1, "paciencia": 1, "pago": 1, "propina": 1, "comensales": 1, "desdeDia": 1, "reputacionMinima": 0, "calidadMinima": 0, "soloPrimeraParte": 1 },
-      { "id": "prisa", "nombre": "Oficinista con prisa", "peso": 0.6, "paciencia": 0.6, "pago": 1, "propina": 2, "comensales": 1, "desdeDia": 2, "reputacionMinima": 0, "calidadMinima": 0, "soloPrimeraParte": 0.5 },
-      { "id": "pareja", "nombre": "Pareja", "peso": 0.5, "paciencia": 1.15, "pago": 1, "propina": 1.2, "comensales": 2, "desdeDia": 3, "reputacionMinima": 0, "calidadMinima": 0, "soloPrimeraParte": 1 },
-      { "id": "gourmet", "nombre": "Gourmet", "peso": 0.35, "paciencia": 1.3, "pago": 1.5, "propina": 1.5, "comensales": 1, "desdeDia": 4, "reputacionMinima": 3.5, "calidadMinima": 80, "soloPrimeraParte": 1 }
+      {
+        "id": "normal",
+        "nombre": "Cliente",
+        "peso": 1,
+        "paciencia": 1,
+        "pago": 1,
+        "propina": 1,
+        "comensales": 1,
+        "desdeDia": 1,
+        "reputacionMinima": 0,
+        "calidadMinima": 0,
+        "soloPrimeraParte": 1,
+        "ambienteMinimo": 0
+      },
+      {
+        "id": "prisa",
+        "nombre": "Oficinista con prisa",
+        "peso": 0.6,
+        "paciencia": 0.6,
+        "pago": 1,
+        "propina": 2,
+        "comensales": 1,
+        "desdeDia": 2,
+        "reputacionMinima": 0,
+        "calidadMinima": 0,
+        "soloPrimeraParte": 0.5,
+        "ambienteMinimo": 0
+      },
+      {
+        "id": "pareja",
+        "nombre": "Pareja",
+        "peso": 0.5,
+        "paciencia": 1.15,
+        "pago": 1,
+        "propina": 1.2,
+        "comensales": 2,
+        "desdeDia": 3,
+        "reputacionMinima": 0,
+        "calidadMinima": 0,
+        "soloPrimeraParte": 1,
+        "ambienteMinimo": 0
+      },
+      {
+        "id": "gourmet",
+        "nombre": "Gourmet",
+        "peso": 0.35,
+        "paciencia": 1.3,
+        "pago": 1.5,
+        "propina": 1.5,
+        "comensales": 1,
+        "desdeDia": 4,
+        "reputacionMinima": 3.5,
+        "calidadMinima": 80,
+        "soloPrimeraParte": 1,
+        "ambienteMinimo": 2
+      }
     ]
   },
   "calidad": {
@@ -99,15 +283,431 @@
     "exigenciaPorPrecioCaro": 60,
     "toleranciaPorPrecioBarato": 30
   },
-  "precios": { "factorMin": 0.8, "factorMax": 1.3, "paso": 0.1 },
+  "precios": {
+    "factorMin": 0.8,
+    "factorMax": 1.3,
+    "paso": 0.1
+  },
   "recetas": [
-    { "id": "ensalada", "nombre": "Ensalada", "precio": 8, "componentes": [{ "tipo": "lechuga", "estado": "cortado" }, { "tipo": "tomate", "estado": "cortado" }] },
-    { "id": "sandwich", "nombre": "Sándwich", "precio": 9, "componentes": [{ "tipo": "pan", "estado": "crudo" }, { "tipo": "queso", "estado": "cortado" }, { "tipo": "tomate", "estado": "cortado" }] },
-    { "id": "hamburguesa", "nombre": "Hamburguesa", "precio": 14, "componentes": [{ "tipo": "pan", "estado": "crudo" }, { "tipo": "carne", "estado": "cocinado" }, { "tipo": "lechuga", "estado": "cortado" }] },
-    { "id": "hamburguesaQueso", "nombre": "Hamburguesa con queso", "precio": 17, "componentes": [{ "tipo": "pan", "estado": "crudo" }, { "tipo": "carne", "estado": "cocinado" }, { "tipo": "queso", "estado": "cortado" }, { "tipo": "lechuga", "estado": "cortado" }] },
-    { "id": "papasFritas", "nombre": "Papas fritas", "precio": 6, "componentes": [{ "tipo": "papa", "estado": "frito" }] },
-    { "id": "tostones", "nombre": "Tostones", "precio": 7, "componentes": [{ "tipo": "platano", "estado": "frito" }] },
-    { "id": "espaguetis", "nombre": "Espaguetis", "precio": 12, "componentes": [{ "tipo": "pasta", "estado": "hervido" }, { "tipo": "tomate", "estado": "cortado" }] },
-    { "id": "arrozFrijoles", "nombre": "Arroz con frijoles", "precio": 11, "componentes": [{ "tipo": "arroz", "estado": "hervido" }, { "tipo": "frijoles", "estado": "hervido" }] }
-  ]
+    {
+      "id": "ensalada",
+      "nombre": "Ensalada",
+      "precio": 8,
+      "componentes": [
+        {
+          "tipo": "lechuga",
+          "estado": "cortado"
+        },
+        {
+          "tipo": "tomate",
+          "estado": "cortado"
+        }
+      ]
+    },
+    {
+      "id": "sandwich",
+      "nombre": "Sándwich",
+      "precio": 9,
+      "componentes": [
+        {
+          "tipo": "pan",
+          "estado": "crudo"
+        },
+        {
+          "tipo": "queso",
+          "estado": "cortado"
+        },
+        {
+          "tipo": "tomate",
+          "estado": "cortado"
+        }
+      ]
+    },
+    {
+      "id": "hamburguesa",
+      "nombre": "Hamburguesa",
+      "precio": 14,
+      "componentes": [
+        {
+          "tipo": "pan",
+          "estado": "crudo"
+        },
+        {
+          "tipo": "carne",
+          "estado": "cocinado"
+        },
+        {
+          "tipo": "lechuga",
+          "estado": "cortado"
+        }
+      ]
+    },
+    {
+      "id": "hamburguesaQueso",
+      "nombre": "Hamburguesa con queso",
+      "precio": 17,
+      "componentes": [
+        {
+          "tipo": "pan",
+          "estado": "crudo"
+        },
+        {
+          "tipo": "carne",
+          "estado": "cocinado"
+        },
+        {
+          "tipo": "queso",
+          "estado": "cortado"
+        },
+        {
+          "tipo": "lechuga",
+          "estado": "cortado"
+        }
+      ]
+    },
+    {
+      "id": "papasFritas",
+      "nombre": "Papas fritas",
+      "precio": 6,
+      "componentes": [
+        {
+          "tipo": "papa",
+          "estado": "frito"
+        }
+      ]
+    },
+    {
+      "id": "tostones",
+      "nombre": "Tostones",
+      "precio": 7,
+      "componentes": [
+        {
+          "tipo": "platano",
+          "estado": "frito"
+        }
+      ]
+    },
+    {
+      "id": "espaguetis",
+      "nombre": "Espaguetis",
+      "precio": 12,
+      "componentes": [
+        {
+          "tipo": "pasta",
+          "estado": "hervido"
+        },
+        {
+          "tipo": "tomate",
+          "estado": "cortado"
+        }
+      ]
+    },
+    {
+      "id": "arrozFrijoles",
+      "nombre": "Arroz con frijoles",
+      "precio": 11,
+      "componentes": [
+        {
+          "tipo": "arroz",
+          "estado": "hervido"
+        },
+        {
+          "tipo": "frijoles",
+          "estado": "hervido"
+        }
+      ]
+    },
+    {
+      "id": "refresco",
+      "nombre": "Refresco",
+      "precio": 3,
+      "bebida": "refresco",
+      "coste": 0.6,
+      "componentes": []
+    },
+    {
+      "id": "jugo",
+      "nombre": "Jugo natural",
+      "precio": 4,
+      "bebida": "jugo",
+      "coste": 1,
+      "componentes": []
+    },
+    {
+      "id": "cafe",
+      "nombre": "Café",
+      "precio": 2,
+      "bebida": "cafe",
+      "coste": 0.4,
+      "componentes": []
+    },
+    {
+      "id": "cerveza",
+      "nombre": "Cerveza",
+      "precio": 4,
+      "bebida": "cerveza",
+      "coste": 1.2,
+      "componentes": []
+    },
+    {
+      "id": "vino",
+      "nombre": "Copa de vino",
+      "precio": 6,
+      "bebida": "vino",
+      "coste": 2,
+      "componentes": []
+    }
+  ],
+  "bebidas": {
+    "probabilidadPorComensal": 0.6
+  },
+  "licencias": [
+    {
+      "id": "basicos",
+      "nombre": "Platos básicos",
+      "precio": 0,
+      "reputacion": 0,
+      "recetas": [
+        "ensalada",
+        "sandwich"
+      ]
+    },
+    {
+      "id": "refrescos",
+      "nombre": "Refrescos y jugos",
+      "precio": 30,
+      "reputacion": 0,
+      "recetas": [
+        "refresco",
+        "jugo",
+        "cafe"
+      ]
+    },
+    {
+      "id": "rapida",
+      "nombre": "Comida rápida",
+      "precio": 60,
+      "reputacion": 2,
+      "recetas": [
+        "hamburguesa",
+        "hamburguesaQueso",
+        "papasFritas"
+      ]
+    },
+    {
+      "id": "pasta",
+      "nombre": "Pasta e italiana",
+      "precio": 90,
+      "reputacion": 2.5,
+      "recetas": [
+        "espaguetis"
+      ]
+    },
+    {
+      "id": "criolla",
+      "nombre": "Comida criolla",
+      "precio": 110,
+      "reputacion": 3,
+      "recetas": [
+        "tostones",
+        "arrozFrijoles"
+      ]
+    },
+    {
+      "id": "cervezaVino",
+      "nombre": "Cerveza y vino",
+      "precio": 140,
+      "reputacion": 3,
+      "recetas": [
+        "cerveza",
+        "vino"
+      ]
+    }
+  ],
+  "mejoras": [
+    {
+      "id": "cuchillos",
+      "nombre": "Cuchillos",
+      "descripcion": "Se corta más rápido",
+      "niveles": [
+        {
+          "nombre": "Profesionales",
+          "precio": 60,
+          "valor": 1.35
+        },
+        {
+          "nombre": "De chef",
+          "precio": 150,
+          "valor": 1.75
+        }
+      ]
+    },
+    {
+      "id": "fogones",
+      "nombre": "Fogones",
+      "descripcion": "Plancha, freidora y olla cocinan más rápido (el punto de quemado no cambia)",
+      "niveles": [
+        {
+          "nombre": "Profesionales",
+          "precio": 90,
+          "valor": 1.25
+        },
+        {
+          "nombre": "De inducción",
+          "precio": 200,
+          "valor": 1.5
+        }
+      ]
+    },
+    {
+      "id": "fregadero",
+      "nombre": "Fregadero",
+      "descripcion": "Se friega más rápido; el lavavajillas friega solo",
+      "niveles": [
+        {
+          "nombre": "Doble seno",
+          "precio": 50,
+          "valor": 1.5
+        },
+        {
+          "nombre": "Lavavajillas",
+          "precio": 180,
+          "valor": 2,
+          "automatico": true
+        }
+      ]
+    },
+    {
+      "id": "nevera",
+      "nombre": "Neveras",
+      "descripcion": "Los frescos que compres duran más días",
+      "niveles": [
+        {
+          "nombre": "Más frío",
+          "precio": 80,
+          "valor": 1
+        },
+        {
+          "nombre": "Cámara frigorífica",
+          "precio": 170,
+          "valor": 2
+        }
+      ]
+    },
+    {
+      "id": "mobiliario",
+      "nombre": "Mesas y sillas",
+      "descripcion": "Clientes más pacientes y con más propina",
+      "niveles": [
+        {
+          "nombre": "Estándar",
+          "precio": 70,
+          "valor": 0.05,
+          "propina": 0
+        },
+        {
+          "nombre": "Cómodas con mantel",
+          "precio": 160,
+          "valor": 0.1,
+          "propina": 0.15
+        }
+      ]
+    }
+  ],
+  "decoracion": [
+    {
+      "id": "plantas",
+      "nombre": "Plantas",
+      "precio": 40,
+      "ambiente": 1,
+      "luz": 0
+    },
+    {
+      "id": "cuadros",
+      "nombre": "Cuadros",
+      "precio": 50,
+      "ambiente": 1,
+      "luz": 0
+    },
+    {
+      "id": "lamparas",
+      "nombre": "Lámparas sobre las mesas",
+      "precio": 70,
+      "ambiente": 2,
+      "luz": 2
+    },
+    {
+      "id": "musica",
+      "nombre": "Música ambiente",
+      "precio": 90,
+      "ambiente": 2,
+      "luz": 1
+    }
+  ],
+  "ambiente": {
+    "pacienciaPorPunto": 0.03,
+    "propinaPorPunto": 0.05
+  },
+  "locales": [
+    {
+      "id": "pequeno",
+      "nombre": "Local pequeño",
+      "precio": 0,
+      "alquiler": 70,
+      "reputacion": 0,
+      "maxPersonal": 2
+    },
+    {
+      "id": "mediano",
+      "nombre": "Local mediano",
+      "precio": 450,
+      "alquiler": 115,
+      "reputacion": 3,
+      "maxPersonal": 4
+    }
+  ],
+  "personal": {
+    "maxCandidatos": 4,
+    "velocidadAndar": 2.3,
+    "segundosAccion": 0.35,
+    "variacion": 0.25,
+    "roles": [
+      {
+        "id": "camarero",
+        "nombre": "Camarero",
+        "descripcion": "Toma pedidos, sirve los platos que dejas en el pase y las bebidas, cobra y recoge platos sucios",
+        "salarioBase": 28
+      },
+      {
+        "id": "ayudante",
+        "nombre": "Ayudante de cocina",
+        "descripcion": "Corta lo que dejes en las tablas y friega cuando no hay nada que cortar",
+        "salarioBase": 24
+      },
+      {
+        "id": "friegaplatos",
+        "nombre": "Friegaplatos",
+        "descripcion": "Friega los platos sucios",
+        "salarioBase": 16
+      }
+    ],
+    "nombres": [
+      "Ana",
+      "Luis",
+      "Marta",
+      "Jorge",
+      "Yuli",
+      "Pedro",
+      "Carmen",
+      "Rafa",
+      "Lucía",
+      "Ernesto",
+      "Dayana",
+      "Osmel",
+      "Inés",
+      "Toni",
+      "Belén",
+      "Kevin"
+    ]
+  }
 }

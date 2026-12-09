@@ -5,8 +5,8 @@ import { InputController } from '../core/InputController';
 import { Loop } from '../core/Loop';
 import { createRenderer, resizeRenderer } from '../core/Renderer';
 import { Player } from '../entities/Player';
-import { ChefView, CustomersView } from '../render/Characters';
-import { KitchenView } from '../render/KitchenView';
+import { ChefView, CustomersView, StaffView } from '../render/Characters';
+import { KitchenView, type AspectoLocal } from '../render/KitchenView';
 import { disposeGeometrias, disposeMateriales } from '../render/materials';
 import { NOMBRE_INGREDIENTE, nombreObjeto, procesoDeCorte } from '../sim/items';
 import { CLAVE_GUARDADO, Partida } from '../sim/Partida';
@@ -51,6 +51,8 @@ export class Game {
   private jugador!: Player;
   private readonly chef = new ChefView();
   private readonly clientesVista = new CustomersView();
+  private readonly personalVista = new StaffView();
+  private aspectoActual = '';
   private mundo = new THREE.Group();
 
   private fase: Fase = 'inicio';
@@ -98,6 +100,7 @@ export class Game {
     this.panel = new PanelGestion(
       () => {
         this.guardarPartida();
+        this.actualizarLocal();
       },
       () => {
         this.input.bloqueado = false;
@@ -108,6 +111,10 @@ export class Game {
         this.hud.avisar(texto, 'info');
       },
     );
+    this.panel.exito = (texto) => {
+      this.audio.tocar('monedas');
+      this.hud.avisar(texto, 'logro');
+    };
     this.overlay = new WorldOverlay(this.el('#overlay'));
     this.debugTools = new DebugTools(this.tuning, () => {
       this.renderer.toneMappingExposure = this.tuning.exposure;
@@ -166,13 +173,7 @@ export class Game {
   private montarDia(jugar: boolean): void {
     if (this.partida.jornada) this.partida.jornada = null;
     this.sim = this.partida.empezarDia();
-    if (this.cocina) {
-      this.mundo.remove(this.cocina.grupo);
-      this.cocina.dispose();
-    }
-    this.cocina = new KitchenView(this.layout, this.sim);
-    this.mundo.add(this.cocina.grupo);
-    this.jugador = new Player(this.cocina.obstaculos);
+    this.construirLocal();
     const inicio = this.layout.inicioJugador;
     this.jugador.colocar(inicio.x, inicio.z, 0);
     this.chef.estabilizar();
@@ -192,6 +193,37 @@ export class Game {
     }
   }
 
+  private aspecto(): AspectoLocal {
+    return {
+      ampliado: this.partida.ampliado,
+      decoracion: [...this.partida.estado.decoracion],
+      mobiliario: this.partida.nivelMejora('mobiliario'),
+    };
+  }
+
+  /** (Re)construye el local en 3D según las compras de la partida. */
+  private construirLocal(): void {
+    const aspecto = this.aspecto();
+    if (this.cocina) {
+      this.mundo.remove(this.cocina.grupo);
+      this.cocina.dispose();
+    }
+    this.cocina = new KitchenView(this.layout, this.sim, aspecto);
+    this.mundo.add(this.cocina.grupo);
+    this.aspectoActual = JSON.stringify(aspecto);
+    this.jugador = new Player(this.cocina.obstaculos);
+  }
+
+  /** Tras una compra en el panel: si cambia el aspecto del local, se reconstruye conservando al chef. */
+  private actualizarLocal(): void {
+    if (JSON.stringify(this.aspecto()) === this.aspectoActual) return;
+    const p = this.jugador.posicion.clone();
+    const o = this.jugador.orientacion;
+    this.construirLocal();
+    this.jugador.colocar(p.x, p.z, o);
+    this.overlay.clear();
+  }
+
   private avisosInicioDia(): void {
     const p = this.partida;
     this.hud.avisar(`Día ${p.dia}: prepara la cocina y abre cuando quieras`, 'info');
@@ -200,7 +232,7 @@ export class Game {
       this.hud.avisar(`Falta ${faltan.map((t) => NOMBRE_INGREDIENTE[t].toLowerCase()).join(', ')} para el menú: ve al mercado (Tab)`, 'urgente');
     }
     if (p.dia === p.estado.alquilerPrepagadoHasta + 1) {
-      this.hud.avisar(`Desde hoy se paga alquiler: ${p.balance.gastos.alquilerDiario} € al cerrar`, 'urgente');
+      this.hud.avisar(`Desde hoy se paga alquiler: ${p.local.alquiler} € al cerrar`, 'urgente');
     }
   }
 
@@ -291,6 +323,7 @@ export class Game {
     this.scene.add(this.mundo);
     this.mundo.add(this.chef.raiz);
     this.mundo.add(this.clientesVista.grupo);
+    this.mundo.add(this.personalVista.grupo);
   }
 
   // ---------------------------------------------------------------------------
@@ -342,7 +375,8 @@ export class Game {
       this.sim.interactuar(this.objetivoId);
     }
     const numero = this.input.consumirNumero();
-    if (numero !== null && this.objetivoId && this.sim.estacion(this.objetivoId)?.tipo === 'dispensador') {
+    const tipoObjetivo = this.objetivoId ? this.sim.estacion(this.objetivoId)?.tipo : undefined;
+    if (numero !== null && this.objetivoId && (tipoObjetivo === 'dispensador' || tipoObjetivo === 'bebidas')) {
       this.sim.tomarDe(this.objetivoId, numero);
     }
     this.trabajando = this.input.usando() && this.objetivoId !== null && this.sim.usar(this.objetivoId, dt);
@@ -469,11 +503,13 @@ export class Game {
     const animDt = this.reducirMovimiento ? 0 : dt;
     this.chef.update(animDt, this.jugador.velocidad.length(), this.sim.enMano, this.trabajando, this.tiempoVisual);
     this.clientesVista.update(this.sim.clientes, animDt);
+    this.personalVista.update(this.sim.plantilla.bots, animDt, this.tiempoVisual, this.balance.personal.velocidadAndar);
     this.cocina.update(this.sim, this.fase === 'jugando' ? this.objetivoId : null, this.tiempoVisual, this.camera);
 
     this.overlay.begin();
     this.etiquetasEstaciones();
     this.etiquetasClientes();
+    this.etiquetasPersonal();
     this.overlay.end();
     const objetivo = this.fase === 'jugando' && this.objetivoId ? this.sim.estacion(this.objetivoId) ?? null : null;
     this.hud.update(this.sim, this.partida, this.fase === 'jugando' ? this.pista() : '', objetivo);
@@ -564,12 +600,21 @@ export class Game {
     }
   }
 
+  private etiquetasPersonal(): void {
+    for (const b of this.sim.plantilla.bots) {
+      if (!this.personalVista.posicionCabeza(b.empleado.id, this.tmp)) continue;
+      const html = `<b class="nombre-empleado">${b.empleado.nombre}</b>${b.texto ? `<span>${b.texto}</span>` : ''}`;
+      this.overlay.poner(`p-${b.empleado.id}`, this.tmp, this.camera, html, 'burbuja empleado');
+    }
+  }
+
   private nombreObjetivo(id: string): string {
     const e = this.sim.estacion(id);
     if (e) {
       if (e.nombre) return e.nombre;
       const nombres: Record<string, string> = {
         dispensador: 'Despensa',
+        bebidas: 'Máquina de bebidas',
         encimera: 'Encimera',
         tabla: 'Tabla de cortar',
         plancha: 'Plancha',
@@ -594,7 +639,7 @@ export class Game {
     const k = (t: string) => `<kbd>${t}</kbd>`;
     if (!id) {
       if (mano) return `Llevas: ${nombreObjeto(mano)}`;
-      if (this.sim.fase === 'preparacion') return `${k('Tab')} mercado y menú · prepara ingredientes y abre cuando quieras`;
+      if (this.sim.fase === 'preparacion') return `${k('Tab')} gestión · prepara ingredientes y abre cuando quieras`;
       return `${k('WASD')} moverte · ${k('Shift')} correr · ${k('R')} girar cámara`;
     }
     const e = this.sim.estacion(id);
@@ -611,6 +656,12 @@ export class Game {
           const sel = e.ingredientes[e.seleccion];
           return `${k('E')} coger ${NOMBRE_INGREDIENTE[sel].toLowerCase()} · ${k('1')}–${k(String(e.ingredientes.length))} elegir`;
         }
+      }
+      if (e.tipo === 'bebidas') {
+        if (mano?.clase === 'bebida') return `${k('E')} devolver la bebida`;
+        const bebidas = this.sim.bebidasMenu;
+        if (!bebidas.length) return 'Sin bebidas en el menú: licencia de refrescos (Tab)';
+        if (!mano) return `${k('E')} servir ${bebidas[Math.min(e.seleccion, bebidas.length - 1)].nombre.toLowerCase()} · ${k('1')}–${k(String(bebidas.length))} elegir`;
       }
       if (e.tipo === 'platos' && !mano) return `${k('E')} coger plato limpio`;
       if (e.tipo === 'extintor' && !mano && e.tieneExtintor) return `${k('E')} coger extintor`;
@@ -630,7 +681,7 @@ export class Game {
       case 'pidiendo':
         return `${k('E')} tomar el pedido`;
       case 'esperandoComida':
-        return mano?.clase === 'plato'
+        return mano?.clase === 'plato' || mano?.clase === 'bebida'
           ? `${k('E')} servir`
           : `Esperan: ${this.sim.pendientes(c).map((r) => this.sim.receta(r).nombre.toLowerCase()).join(' y ')}`;
       case 'esperandoCuenta':
@@ -678,7 +729,7 @@ export class Game {
         this.montarDia(this.fase !== 'inicio');
       },
       setState: (nombre: string) => {
-        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'complete'].includes(nombre)) {
+        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'licencias', 'personal', 'local', 'complete'].includes(nombre)) {
           throw new Error(`Estado de prueba desconocido: ${nombre}`);
         }
         this.guardar = false;
@@ -687,17 +738,18 @@ export class Game {
         if (nombre === 'inicio') this.hud.mostrarInicio(true, null);
         if (nombre === 'active-play' || nombre === 'servicio' || nombre === 'complete') this.sim.abrir();
         if (nombre === 'gestion') this.alternarPanel();
-        if (nombre === 'menu') {
+        if (nombre === 'menu' || nombre === 'licencias' || nombre === 'personal' || nombre === 'local') {
+          if (nombre !== 'menu') this.partida.estado.caja = 600;
           this.alternarPanel();
-          this.panel.abrir(this.partida, 'menu');
+          this.panel.abrir(this.partida, nombre);
         }
         if (nombre === 'servicio') {
           // Escena de servicio representativa: una pareja, un gourmet y la cocina en marcha.
-          this.partida.estado.menu.push({ recetaId: 'papasFritas', factor: 1 }, { recetaId: 'espaguetis', factor: 1 });
+          this.prepararEscenaFase2();
           (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
           const a = this.sim.crearCliente(['hamburguesa', 'papasFritas'], 'pareja');
-          const b = this.sim.crearCliente(['espaguetis'], 'gourmet');
-          this.sim.crearCliente(['ensalada'], 'prisa');
+          const b = this.sim.crearCliente(['espaguetis', 'vino'], 'gourmet');
+          this.sim.crearCliente(['ensalada', 'refresco'], 'prisa');
           for (let i = 0; i < 80; i += 1) this.sim.update(0.1);
           this.sim.interactuar(a.mesaId!);
           this.sim.interactuar(b.mesaId!);
@@ -758,6 +810,28 @@ export class Game {
     };
   }
 
+  /** Solo pruebas: un local con licencias, bebidas, decoración y dos empleados. */
+  private prepararEscenaFase2(): void {
+    const e = this.partida.estado;
+    e.licencias.push('refrescos', 'rapida', 'pasta', 'cervezaVino');
+    e.decoracion.push('plantas', 'lamparas');
+    e.menu.push(
+      { recetaId: 'papasFritas', factor: 1 },
+      { recetaId: 'espaguetis', factor: 1 },
+      { recetaId: 'refresco', factor: 1 },
+      { recetaId: 'vino', factor: 1 },
+    );
+    const candidatos = this.partida.candidatos();
+    for (const rol of ['camarero', 'ayudante']) {
+      const c = candidatos.find((x) => x.rol === rol) ?? { ...candidatos[0], id: `prueba-${rol}`, rol: rol as never };
+      e.personal.push({ ...c });
+    }
+    this.partida.jornada = null;
+    this.sim = this.partida.empezarDia();
+    this.construirLocal();
+    this.sim.abrir();
+  }
+
   /** Solo pruebas: lleva la jornada hasta el cierre. */
   private terminarDia(): void {
     if (this.sim.fase === 'preparacion') this.sim.abrir();
@@ -811,6 +885,12 @@ export class Game {
         resenas: this.sim.resenas.map((r) => r.estrellas),
         estaciones: Object.fromEntries(this.sim.estaciones.map((e) => [e.id, e.objeto ? nombreObjeto(e.objeto) : null])),
         zoom: this.cameraRig.nivelZoom,
+        licencias: [...this.partida.estado.licencias],
+        mejoras: { ...this.partida.estado.mejoras },
+        decoracion: [...this.partida.estado.decoracion],
+        ampliado: this.partida.ampliado,
+        personal: this.sim.plantilla.bots.map((b) => ({ id: b.empleado.id, rol: b.empleado.rol, x: b.x, z: b.z, texto: b.texto, mano: b.mano ? nombreObjeto(b.mano) : null })),
+        mesas: this.sim.mesas.length,
       },
     };
   }

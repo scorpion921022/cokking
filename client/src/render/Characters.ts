@@ -47,20 +47,28 @@ class Figura {
   }
 }
 
+export type RopaChef = { camisa: string; delantal: string; gorro: boolean; pañuelo: string };
+
+const ROPA_CHEF: RopaChef = { camisa: PALETA.chef, delantal: PALETA.chefDelantal, gorro: true, pañuelo: '#d23a2c' };
+
 export class ChefView {
-  readonly figura = new Figura(PALETA.chef, PALETA.pantalon, PALETA.chef);
+  readonly figura: Figura;
   private readonly ancla = new THREE.Group();
   private firma = '';
   private fase = 0;
   private squash = 0;
 
-  constructor() {
-    const f = this.figura;
+  constructor(ropa: RopaChef = ROPA_CHEF) {
+    const f = (this.figura = new Figura(ropa.camisa, PALETA.pantalon, ropa.camisa));
     // Delantal y gorro de chef.
-    f.cuerpo.add(malla(geo('delantal', () => new THREE.BoxGeometry(0.4, 0.5, 0.02)), mat(PALETA.chefDelantal), 0, 0.62, -0.15, false));
-    f.cabeza.add(malla(geo('gorro-base', () => new THREE.CylinderGeometry(0.17, 0.17, 0.1, 10)), mat(PALETA.chef), 0, 0.37, 0));
-    f.cabeza.add(malla(geo('gorro-copa', () => new THREE.SphereGeometry(0.21, 10, 8)), mat(PALETA.chef), 0, 0.52, 0));
-    f.cabeza.add(malla(geo('pañuelo', () => new THREE.BoxGeometry(0.3, 0.06, 0.04)), mat('#d23a2c'), 0, -0.02, -0.14, false));
+    f.cuerpo.add(malla(geo('delantal', () => new THREE.BoxGeometry(0.4, 0.5, 0.02)), mat(ropa.delantal), 0, 0.62, -0.15, false));
+    if (ropa.gorro) {
+      f.cabeza.add(malla(geo('gorro-base', () => new THREE.CylinderGeometry(0.17, 0.17, 0.1, 10)), mat(PALETA.chef), 0, 0.37, 0));
+      f.cabeza.add(malla(geo('gorro-copa', () => new THREE.SphereGeometry(0.21, 10, 8)), mat(PALETA.chef), 0, 0.52, 0));
+    } else {
+      f.cabeza.add(malla(geo('pelo', () => new THREE.BoxGeometry(0.34, 0.1, 0.32)), mat('#2b1e16'), 0, 0.33, 0.01));
+    }
+    f.cabeza.add(malla(geo('pañuelo', () => new THREE.BoxGeometry(0.3, 0.06, 0.04)), mat(ropa.pañuelo), 0, -0.02, -0.14, false));
     this.ancla.position.set(0, 0.92, -0.38);
     f.cuerpo.add(this.ancla);
   }
@@ -106,6 +114,56 @@ export class ChefView {
     this.figura.andar(0, 0);
     this.squash = 0;
     this.figura.raiz.scale.setScalar(1);
+  }
+}
+
+/** Ropa por puesto: el camarero de chaleco, el ayudante de cocinero y el friegaplatos con delantal de goma. */
+const ROPA_ROL: Record<string, (color: string) => RopaChef> = {
+  camarero: (c) => ({ camisa: '#f4f1ea', delantal: '#1f2328', gorro: false, pañuelo: c }),
+  ayudante: (c) => ({ camisa: '#f4f1ea', delantal: c, gorro: true, pañuelo: '#3d6b4f' }),
+  friegaplatos: (c) => ({ camisa: '#9fb7c9', delantal: '#2f6fa8', gorro: false, pañuelo: c }),
+};
+
+type BotVisible = {
+  empleado: { id: string; rol: string; color: number };
+  x: number;
+  z: number;
+  rumbo: number;
+  mano: Objeto | null;
+  andando: boolean;
+  trabajando: boolean;
+};
+
+/** Empleados bot: misma figura que el chef con la ropa de su puesto. */
+export class StaffView {
+  readonly grupo = new THREE.Group();
+  private readonly vistas = new Map<string, ChefView>();
+
+  update(bots: BotVisible[], dt: number, tiempo: number, velocidadAndar: number): void {
+    const vivos = new Set<string>();
+    for (const b of bots) {
+      vivos.add(b.empleado.id);
+      let v = this.vistas.get(b.empleado.id);
+      if (!v) {
+        v = new ChefView(ROPA_ROL[b.empleado.rol](hex(b.empleado.color)));
+        this.vistas.set(b.empleado.id, v);
+        this.grupo.add(v.raiz);
+      }
+      v.raiz.position.set(b.x, 0, b.z);
+      v.raiz.rotation.y = b.rumbo + Math.PI;
+      v.update(dt, b.andando ? velocidadAndar : 0, b.mano, b.trabajando, tiempo);
+    }
+    for (const [id, v] of this.vistas) {
+      if (!vivos.has(id)) {
+        this.grupo.remove(v.raiz);
+        this.vistas.delete(id);
+      }
+    }
+  }
+
+  posicionCabeza(id: string, destino: THREE.Vector3): THREE.Vector3 | null {
+    const v = this.vistas.get(id);
+    return v ? destino.copy(v.raiz.position).setY(2.05) : null;
   }
 }
 

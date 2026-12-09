@@ -6,6 +6,7 @@ import { PALETA, geo, malla, mat } from './materials';
 export function firmaObjeto(o: Objeto | null): string {
   if (!o) return '';
   if (o.clase === 'extintor') return 'ext';
+  if (o.clase === 'bebida') return `beb:${o.tipo}`;
   if (o.clase === 'plato') return `plato:${o.sucio ? 's' : 'l'}:${o.contenido.map(firmaIngrediente).join(',')}`;
   return firmaIngrediente(o);
 }
@@ -32,6 +33,10 @@ export function crearMallaObjeto(o: Objeto): THREE.Group {
     const boquilla = malla(geo('ext-boquilla', () => new THREE.CylinderGeometry(0.025, 0.035, 0.22, 6)), mat(PALETA.aceroOscuro), 0, 0.46, -0.1);
     boquilla.rotation.x = Math.PI / 2;
     g.add(boquilla);
+    return g;
+  }
+  if (o.clase === 'bebida') {
+    g.add(crearMallaBebida(o.tipo));
     return g;
   }
   if (o.clase === 'plato') {
@@ -260,4 +265,64 @@ function saco(g: THREE.Group, contenido: string): void {
   g.add(malla(geo('saco', () => new THREE.CylinderGeometry(0.11, 0.14, 0.24, 8)), mat(PALETA.saco), 0, 0.12, 0));
   g.add(malla(geo('saco-boca', () => new THREE.CylinderGeometry(0.1, 0.1, 0.03, 8)), mat(contenido), 0, 0.25, 0, false));
   g.add(malla(geo('saco-cuerda', () => new THREE.TorusGeometry(0.105, 0.012, 4, 10)), mat(PALETA.sacoCuerda), 0, 0.21, 0, false).rotateX(Math.PI / 2));
+}
+
+let cristal: THREE.MeshStandardMaterial | null = null;
+
+/** Material de vidrio compartido (transparente, sin escribir profundidad). */
+function vidrio(): THREE.MeshStandardMaterial {
+  cristal ??= new THREE.MeshStandardMaterial({ color: '#e8f4f8', roughness: 0.08, transparent: true, opacity: 0.45, depthWrite: false });
+  return cristal;
+}
+
+const COLOR_BEBIDA: Record<string, string> = {
+  refresco: '#4a2015',
+  jugo: '#f29a2e',
+  cafe: '#3b2416',
+  cerveza: '#e2a531',
+  vino: '#7a1f2e',
+};
+
+/** Vaso, taza, jarra o copa según la bebida. El origen queda en la base. */
+export function crearMallaBebida(tipo: string): THREE.Group {
+  const g = new THREE.Group();
+  const liquido = mat(COLOR_BEBIDA[tipo] ?? '#88aacc', { rugosidad: 0.2 });
+  switch (tipo) {
+    case 'cafe':
+      g.add(malla(geo('platillo', () => new THREE.CylinderGeometry(0.11, 0.09, 0.02, 12)), mat('#ffffff'), 0, 0.01, 0));
+      g.add(malla(geo('taza', () => new THREE.CylinderGeometry(0.07, 0.055, 0.09, 12)), mat('#ffffff', { rugosidad: 0.3 }), 0, 0.065, 0));
+      g.add(malla(geo('cafe-sup', () => new THREE.CylinderGeometry(0.064, 0.064, 0.01, 12)), liquido, 0, 0.106, 0, false));
+      g.add(malla(geo('asa-taza', () => new THREE.TorusGeometry(0.03, 0.01, 4, 8)), mat('#ffffff'), 0.08, 0.07, 0, false));
+      break;
+    case 'cerveza': {
+      g.add(malla(geo('cerveza-liq', () => new THREE.CylinderGeometry(0.07, 0.07, 0.2, 10)), liquido, 0, 0.1, 0));
+      g.add(malla(geo('espuma', () => new THREE.CylinderGeometry(0.075, 0.072, 0.05, 10)), mat('#fbf6e6'), 0, 0.225, 0, false));
+      g.add(malla(geo('jarra', () => new THREE.CylinderGeometry(0.082, 0.082, 0.25, 10, 1, true)), vidrio(), 0, 0.125, 0, false));
+      const asa = malla(geo('asa-jarra', () => new THREE.TorusGeometry(0.05, 0.012, 4, 8, Math.PI)), vidrio(), 0.085, 0.13, 0, false);
+      asa.rotation.z = -Math.PI / 2;
+      g.add(asa);
+      break;
+    }
+    case 'vino':
+      g.add(malla(geo('copa-pie', () => new THREE.CylinderGeometry(0.05, 0.05, 0.01, 10)), vidrio(), 0, 0.005, 0, false));
+      g.add(malla(geo('copa-tallo', () => new THREE.CylinderGeometry(0.008, 0.008, 0.12, 5)), vidrio(), 0, 0.07, 0, false));
+      g.add(malla(geo('copa-vino', () => new THREE.SphereGeometry(0.065, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), liquido, 0, 0.19, 0));
+      g.add(malla(geo('copa-borde', () => new THREE.CylinderGeometry(0.068, 0.068, 0.07, 10, 1, true)), vidrio(), 0, 0.215, 0, false));
+      break;
+    default: {
+      // Vaso alto: refresco con pajita o jugo con rodaja.
+      g.add(malla(geo('vaso-liq', () => new THREE.CylinderGeometry(0.06, 0.05, 0.2, 10)), liquido, 0, 0.1, 0));
+      g.add(malla(geo('vaso', () => new THREE.CylinderGeometry(0.068, 0.056, 0.24, 10, 1, true)), vidrio(), 0, 0.12, 0, false));
+      if (tipo === 'refresco') {
+        const pajita = malla(geo('pajita', () => new THREE.CylinderGeometry(0.008, 0.008, 0.2, 4)), mat('#e23b3b'), 0.02, 0.26, 0, false);
+        pajita.rotation.z = -0.25;
+        g.add(pajita);
+      } else {
+        const rodaja = malla(geo('rodaja-naranja', () => new THREE.CylinderGeometry(0.04, 0.04, 0.012, 8)), mat('#ffb347'), 0.06, 0.22, 0, false);
+        rodaja.rotation.x = Math.PI / 2;
+        g.add(rodaja);
+      }
+    }
+  }
+  return g;
 }

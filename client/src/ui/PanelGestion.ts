@@ -1,10 +1,10 @@
 import { NOMBRE_INGREDIENTE } from '../sim/items';
 import { Partida } from '../sim/Partida';
-import type { Receta, TipoIngrediente } from '../sim/types';
+import type { Empleado, Receta, TipoIngrediente } from '../sim/types';
 import { TIPOS_INGREDIENTE } from '../sim/types';
 import { COLOR_INGREDIENTE, chipsReceta } from './Hud';
 
-export type Pestana = 'mercado' | 'menu';
+export type Pestana = 'mercado' | 'menu' | 'licencias' | 'personal' | 'local';
 
 /**
  * Panel de gestión (Tab): mercado de ingredientes y menú del día con precios.
@@ -75,6 +75,24 @@ export class PanelGestion {
         if (!p.alternarReceta(valor)) this.avisar(p.menuEditable ? 'El menú necesita al menos un plato' : 'El menú solo se cambia antes de abrir');
         else this.alCambiar();
         break;
+      case 'licencia':
+        this.resultado(p.comprarLicencia(valor), 'Licencia comprada');
+        break;
+      case 'mejora':
+        this.resultado(p.comprarMejora(valor), 'Mejora instalada');
+        break;
+      case 'decoracion':
+        this.resultado(p.comprarDecoracion(valor), 'Decoración colocada');
+        break;
+      case 'ampliar':
+        this.resultado(p.ampliar(), '¡Local ampliado!');
+        break;
+      case 'contratar':
+        this.resultado(p.contratar(valor), 'Contratado: empieza ya');
+        break;
+      case 'despedir':
+        this.resultado(p.despedir(valor), 'Despedido (se le paga el día)');
+        break;
       case 'subir':
       case 'bajar':
         if (!p.cambiarPrecio(valor, accion === 'subir' ? 1 : -1)) {
@@ -85,13 +103,31 @@ export class PanelGestion {
     this.dibujar();
   }
 
+  private resultado(r: { ok: boolean; motivo?: string }, exito: string): void {
+    if (!r.ok) this.avisar(r.motivo ?? 'No se pudo');
+    else {
+      this.alCambiar();
+      this.exito?.(exito);
+    }
+  }
+
+  /** Aviso positivo (lo pone Game). */
+  exito?: (texto: string) => void;
+
   private dibujar(): void {
     const p = this.partida!;
     for (const b of this.raiz.querySelectorAll<HTMLElement>('.panel-pestanas button')) {
       b.classList.toggle('activa', b.dataset.valor === this.pestana);
     }
     this.el('#panel-caja').textContent = `Caja: ${Math.round(p.caja)} €`;
-    this.cuerpo.innerHTML = this.pestana === 'mercado' ? this.mercado(p) : this.menu(p);
+    const vistas: Record<Pestana, (p: Partida) => string> = {
+      mercado: (x) => this.mercado(x),
+      menu: (x) => this.menu(x),
+      licencias: (x) => this.licencias(x),
+      personal: (x) => this.personal(x),
+      local: (x) => this.local(x),
+    };
+    this.cuerpo.innerHTML = vistas[this.pestana](p);
   }
 
   private mercado(p: Partida): string {
@@ -99,7 +135,7 @@ export class PanelGestion {
     const faltan = new Set(p.faltantes());
     const enMenu = new Set<TipoIngrediente>();
     for (const m of p.estado.menu) {
-      for (const c of this.receta(p, m.recetaId).componentes) enMenu.add(c.tipo as TipoIngrediente);
+      for (const c of this.receta(p, m.recetaId).componentes) enMenu.add(c.tipo);
     }
     const unidades = p.balance.mercado.unidadesPorPaquete;
     const filas = TIPOS_INGREDIENTE.map((t) => {
@@ -134,7 +170,9 @@ export class PanelGestion {
 
   private menu(p: Partida): string {
     const editable = p.menuEditable;
-    const filas = p.balance.recetas
+    const conLicencia = (p.balance.recetas as Receta[]).filter((r) => p.recetaConLicencia(r.id));
+    const sinLicencia = (p.balance.recetas as Receta[]).filter((r) => !p.recetaConLicencia(r.id));
+    const filas = conLicencia
       .map((r) => {
         const plato = p.estado.menu.find((m) => m.recetaId === r.id);
         const precio = plato ? p.precioMenu(r.id) : r.precio;
@@ -142,7 +180,7 @@ export class PanelGestion {
         const etiqueta = pct === 0 ? 'precio base' : `${pct > 0 ? '+' : ''}${pct} %`;
         return `<li class="${plato ? 'en-menu' : ''}">
           <button type="button" class="alternar" data-accion="menu" data-valor="${r.id}" ${editable ? '' : 'disabled'} aria-pressed="${!!plato}">${plato ? '✔' : '+'}</button>
-          <div class="plato-info"><strong>${r.nombre}</strong><span class="chips">${chipsReceta(r as Receta, true)}</span></div>
+          <div class="plato-info"><strong>${r.nombre}</strong><span class="chips">${chipsReceta(r, true)}</span></div>
           <div class="plato-precio">
             ${plato ? `<button type="button" data-accion="bajar" data-valor="${r.id}" ${editable ? '' : 'disabled'} aria-label="Bajar precio">−</button>` : ''}
             <strong>${precio} €</strong>
@@ -158,7 +196,95 @@ export class PanelGestion {
           ? 'Elige qué se sirve hoy y a qué precio. Más caro deja más dinero, pero los clientes lo exigen más en la reseña.'
           : 'El restaurante está abierto: el menú y los precios se cambian en la preparación del día siguiente.'
       }</p>
-      <ul class="lista-menu">${filas}</ul>`;
+      <ul class="lista-menu">${filas}</ul>
+      ${sinLicencia.length ? `<p class="panel-nota">Sin licencia: ${sinLicencia.map((r) => r.nombre).join(', ')}. Cómpralas en la pestaña Licencias.</p>` : ''}`;
+  }
+
+  private licencias(p: Partida): string {
+    const filas = p.licencias
+      .map((l) => {
+        const tiene = p.tieneLicencia(l.id);
+        const motivo = p.motivoLicencia(l.id);
+        const recetas = (l.recetas as string[]).map((id) => this.receta(p, id).nombre).join(', ');
+        const req = l.reputacion ? `Requiere ${l.reputacion.toString().replace('.', ',')}★` : 'Sin requisito de reputación';
+        const boton = tiene
+          ? '<span class="sello">✔ Tuya</span>'
+          : `<button type="button" data-accion="licencia" data-valor="${l.id}" ${motivo || !p.gestionAbierta || l.precio > p.caja ? 'disabled' : ''}>${l.precio} €</button>`;
+        return `<li class="${tiene ? 'en-menu' : ''}">
+          <div class="plato-info"><strong>${l.nombre}</strong><span class="detalle">${recetas}</span>
+          <small class="${!tiene && motivo && motivo !== 'Ya la tienes' ? 'malo' : ''}">${req}${!tiene && motivo ? ` · ${motivo}` : ''}</small></div>
+          ${boton}</li>`;
+      })
+      .join('');
+    return `${this.avisoGestion(p, 'Las licencias deciden qué platos y bebidas puedes vender. Se pagan una vez.')}
+      <ul class="lista-menu lista-gestion">${filas}</ul>`;
+  }
+
+  private personal(p: Partida): string {
+    const rol = (id: string) => p.balance.personal.roles.find((r) => r.id === id)!;
+    const barras = (v: number) => `<i class="medidor"><b style="width:${Math.round(((v - 0.7) / 0.6) * 100)}%"></b></i>`;
+    const ficha = (e: Empleado, boton: string) => `<li>
+        <b class="avatar" style="background:#${e.color.toString(16).padStart(6, '0')}">${e.nombre[0]}</b>
+        <div class="plato-info"><strong>${e.nombre} · ${rol(e.rol).nombre}</strong>
+          <span class="detalle">${rol(e.rol).descripcion}</span>
+          <span class="stats">Velocidad ${barras(e.velocidad)} Destreza ${barras(e.destreza)}${e.dias ? ` · ${e.dias} día${e.dias > 1 ? 's' : ''} aquí` : ''}</span></div>
+        <div class="salario"><strong>${e.salario} €</strong><small>al día</small>${boton}</div></li>`;
+    const abierto = p.gestionAbierta;
+    const lleno = p.estado.personal.length >= p.local.maxPersonal;
+    const plantilla = p.estado.personal.length
+      ? p.estado.personal.map((e) => ficha(e, `<button type="button" class="secundario" data-accion="despedir" data-valor="${e.id}" ${abierto ? '' : 'disabled'}>Despedir</button>`)).join('')
+      : '<li class="vacio">Todavía no tienes empleados: haces todo tú.</li>';
+    const candidatos = p
+      .candidatos()
+      .map((e) => ficha(e, `<button type="button" data-accion="contratar" data-valor="${e.id}" ${abierto && !lleno ? '' : 'disabled'}>Contratar</button>`))
+      .join('');
+    const salarios = p.estado.personal.reduce((t, e) => t + e.salario, 0);
+    return `${this.avisoGestion(p, 'Los salarios se pagan solos al cerrar cada día. El camarero sirve lo que dejes en el pase.')}
+      <h3>Tu plantilla <small>${p.estado.personal.length}/${p.local.maxPersonal} · ${salarios} € al día</small></h3>
+      <ul class="lista-menu lista-gestion">${plantilla}</ul>
+      <h3>Tablón de empleo <small>${lleno ? 'no caben más: amplía el local' : 'candidatos de hoy'}</small></h3>
+      <ul class="lista-menu lista-gestion">${candidatos || '<li class="vacio">Mañana habrá más candidatos.</li>'}</ul>`;
+  }
+
+  private local(p: Partida): string {
+    const abierto = p.gestionAbierta;
+    const mejoras = p.mejoras
+      .map((m) => {
+        const n = p.nivelMejora(m.id);
+        const sig = m.niveles[n];
+        const nivel = n === 0 ? 'Básico' : m.niveles[n - 1].nombre;
+        const puntos = Array.from({ length: m.niveles.length + 1 }, (_, i) => `<i class="${i <= n ? 'lleno' : ''}"></i>`).join('');
+        return `<li class="${n ? 'en-menu' : ''}">
+          <div class="plato-info"><strong>${m.nombre} <span class="niveles">${puntos}</span></strong><span class="detalle">${m.descripcion}</span><small>Ahora: ${nivel}${sig ? ` · siguiente: ${sig.nombre}` : ''}</small></div>
+          ${sig ? `<button type="button" data-accion="mejora" data-valor="${m.id}" ${abierto && sig.precio <= p.caja ? '' : 'disabled'}>${sig.precio} €</button>` : '<span class="sello">Máximo</span>'}
+        </li>`;
+      })
+      .join('');
+    const deco = p.balance.decoracion
+      .map((d) => {
+        const tiene = p.estado.decoracion.includes(d.id);
+        return `<li class="${tiene ? 'en-menu' : ''}">
+          <div class="plato-info"><strong>${d.nombre}</strong><span class="detalle">+${d.ambiente} de ambiente${d.luz ? ` · ${d.luz} € de luz al día` : ''}</span></div>
+          ${tiene ? '<span class="sello">✔ Puesta</span>' : `<button type="button" data-accion="decoracion" data-valor="${d.id}" ${abierto && d.precio <= p.caja ? '' : 'disabled'}>${d.precio} €</button>`}
+        </li>`;
+      })
+      .join('');
+    const sig = p.siguienteLocal;
+    const ampliar = sig
+      ? `<li><div class="plato-info"><strong>${sig.nombre}</strong><span class="detalle">Se abre la pared al local de al lado: ${p.layout.ampliacion.mesas.length} mesas más y sitio para ${sig.maxPersonal} empleados.</span>
+          <small class="${p.reputacion < sig.reputacion ? 'malo' : ''}">Requiere ${sig.reputacion}★ · alquiler ${sig.alquiler} € al día (ahora ${p.local.alquiler} €)</small></div>
+          <button type="button" data-accion="ampliar" ${abierto && sig.precio <= p.caja && p.reputacion >= sig.reputacion ? '' : 'disabled'}>${sig.precio} €</button></li>`
+      : `<li class="en-menu"><div class="plato-info"><strong>${p.local.nombre}</strong><span class="detalle">Ya tienes el local más grande disponible.</span></div></li>`;
+    return `${this.avisoGestion(p, `Ambiente: ${p.ambiente} punto${p.ambiente === 1 ? '' : 's'}. El ambiente hace a los clientes más pacientes y generosos, y los gourmets lo exigen.`)}
+      <h3>Equipamiento</h3><ul class="lista-menu lista-gestion">${mejoras}</ul>
+      <h3>Ambiente y decoración</h3><ul class="lista-menu lista-gestion">${deco}</ul>
+      <h3>Ampliar el local</h3><ul class="lista-menu lista-gestion">${ampliar}</ul>`;
+  }
+
+  private avisoGestion(p: Partida, texto: string): string {
+    return p.gestionAbierta
+      ? `<p class="panel-aviso">${texto}</p>`
+      : '<p class="panel-aviso urgente">El restaurante está abierto: compras, contratos y mejoras se hacen en la preparación.</p>';
   }
 
   private receta(p: Partida, id: string): Receta {

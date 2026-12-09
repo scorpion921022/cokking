@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Estacion, Layout, Mesa, Objeto } from '../sim/types';
-import { crearMallaObjeto, firmaObjeto, muestraIngrediente } from './ItemMesh';
+import { crearMallaBebida, crearMallaObjeto, firmaObjeto, muestraIngrediente } from './ItemMesh';
 import { PALETA, geo, malla, mat } from './materials';
 
 /** Caja de colisión en el plano XZ. */
@@ -38,7 +38,10 @@ type VistaEstacion = {
   alturaTope: number;
 };
 
-type VistaMesa = { mesa: Mesa; grupo: THREE.Group; huecos: Hueco[] };
+type VistaMesa = { mesa: Mesa; grupo: THREE.Group; huecos: Hueco[]; vasos: THREE.Group; firmaVasos: string };
+
+/** Lo que la partida ha comprado y cambia el aspecto del local. */
+export type AspectoLocal = { ampliado: boolean; decoracion: string[]; mobiliario: number };
 
 type Pared = { malla: THREE.Mesh; material: THREE.MeshStandardMaterial; normal: THREE.Vector3 };
 
@@ -51,9 +54,17 @@ export class KitchenView {
   private readonly resaltado: THREE.LineSegments;
   private readonly texturas: THREE.Texture[] = [];
 
-  constructor(private readonly layout: Layout, sim: Restaurant) {
+  private readonly minX: number;
+
+  constructor(
+    private readonly layout: Layout,
+    sim: Restaurant,
+    private readonly aspecto: AspectoLocal = { ampliado: false, decoracion: [], mobiliario: 0 },
+  ) {
+    this.minX = aspecto.ampliado ? layout.ampliacion.minX : layout.sala.minX;
     this.crearSuelo();
     this.crearParedes();
+    this.crearDecoracion();
     for (const e of sim.estaciones) this.crearEstacion(e);
     for (const m of sim.mesas) this.crearMesa(m);
 
@@ -99,7 +110,19 @@ export class KitchenView {
         }
       }
     }
-    for (const v of this.mesas.values()) v.huecos.forEach((h, i) => h.set(v.mesa.platos[i] ?? null));
+    for (const v of this.mesas.values()) {
+      v.huecos.forEach((h, i) => h.set(v.mesa.platos[i] ?? null));
+      const firma = v.mesa.bebidas.join(',');
+      if (firma !== v.firmaVasos) {
+        v.firmaVasos = firma;
+        v.vasos.clear();
+        v.mesa.bebidas.forEach((tipo, i) => {
+          const vaso = crearMallaBebida(tipo);
+          vaso.position.set(0.36 - i * 0.16, 0, i % 2 ? -0.2 : 0.2);
+          v.vasos.add(vaso);
+        });
+      }
+    }
 
     // Resaltar lo que el jugador tiene delante.
     const objetivo = objetivoId ? this.estaciones.get(objetivoId) ?? this.mesas.get(objetivoId) : undefined;
@@ -141,7 +164,7 @@ export class KitchenView {
     this.grupo.add(exterior);
 
     // Acera delante de la puerta.
-    const acera = malla(geo('acera', () => new THREE.BoxGeometry(18, 0.04, 3)), mat('#b4b0a8', { rugosidad: 0.95 }), 0, 0, s.maxZ + 1.7, false);
+    const acera = malla(geo('acera', () => new THREE.BoxGeometry(32, 0.04, 3)), mat('#b4b0a8', { rugosidad: 0.95 }), -3, 0, s.maxZ + 1.7, false);
     this.grupo.add(acera);
 
     const zCorte = -0.5; // la cocina termina en la isla del pase
@@ -171,6 +194,23 @@ export class KitchenView {
     sueloComedor.rotation.x = -Math.PI / 2;
     this.grupo.add(sueloComedor);
 
+    if (this.aspecto.ampliado) {
+      // Sala nueva del local contiguo: todo comedor.
+      const ancho = s.minX - this.minX;
+      const nueva = this.tablones();
+      nueva.repeat.set(ancho / 2, (s.maxZ - s.minZ) / 2);
+      const sala = malla(
+        new THREE.PlaneGeometry(ancho, s.maxZ - s.minZ),
+        new THREE.MeshStandardMaterial({ map: nueva, roughness: 0.8 }),
+        this.minX + ancho / 2,
+        0.001,
+        (s.minZ + s.maxZ) / 2,
+        false,
+      );
+      sala.rotation.x = -Math.PI / 2;
+      this.grupo.add(sala);
+    }
+
     // Alfombra de entrada.
     const felpudo = malla(new THREE.BoxGeometry(1.4, 0.02, 0.8), mat('#9e3b2f'), (s.puertaMinX + s.puertaMaxX) / 2, 0.01, s.maxZ - 0.5, false);
     this.grupo.add(felpudo);
@@ -180,7 +220,8 @@ export class KitchenView {
     const s = this.layout.sala;
     const alto = 2.4;
     const grosor = 0.2;
-    const anchoX = s.maxX - s.minX + grosor * 2;
+    const minX = this.minX;
+    const anchoX = s.maxX - minX + grosor * 2;
     const fondoZ = s.maxZ - s.minZ;
 
     const pared = (ancho: number, profundo: number, x: number, z: number, normal: THREE.Vector3) => {
@@ -194,12 +235,17 @@ export class KitchenView {
       this.obstaculos.push({ minX: x - ancho / 2, maxX: x + ancho / 2, minZ: z - profundo / 2, maxZ: z + profundo / 2 });
     };
 
-    pared(anchoX, grosor, 0, s.minZ - grosor / 2, new THREE.Vector3(0, 0, -1));
-    pared(grosor, fondoZ, s.minX - grosor / 2, (s.minZ + s.maxZ) / 2, new THREE.Vector3(-1, 0, 0));
+    pared(anchoX, grosor, (minX + s.maxX) / 2, s.minZ - grosor / 2, new THREE.Vector3(0, 0, -1));
+    pared(grosor, fondoZ, minX - grosor / 2, (s.minZ + s.maxZ) / 2, new THREE.Vector3(-1, 0, 0));
     pared(grosor, fondoZ, s.maxX + grosor / 2, (s.minZ + s.maxZ) / 2, new THREE.Vector3(1, 0, 0));
+    if (this.aspecto.ampliado) {
+      // La pared vieja se abre hacia la sala nueva; solo queda el tramo de la cocina.
+      const a = this.layout.ampliacion.aberturaMinZ;
+      pared(grosor, a - s.minZ, s.minX - grosor / 2, (s.minZ + a) / 2, new THREE.Vector3(-1, 0, 0));
+    }
     // Fachada con hueco de puerta.
-    const izq = s.puertaMinX - (s.minX - grosor);
-    pared(izq, grosor, s.minX - grosor + izq / 2, s.maxZ + grosor / 2, new THREE.Vector3(0, 0, 1));
+    const izq = s.puertaMinX - (minX - grosor);
+    pared(izq, grosor, minX - grosor + izq / 2, s.maxZ + grosor / 2, new THREE.Vector3(0, 0, 1));
     const der = s.maxX + grosor - s.puertaMaxX;
     pared(der, grosor, s.puertaMaxX + der / 2, s.maxZ + grosor / 2, new THREE.Vector3(0, 0, 1));
 
@@ -303,6 +349,24 @@ export class KitchenView {
         this.crearDispensador(grupo, e);
         v.alturaTope = 1.0;
         break;
+      case 'bebidas': {
+        mueble();
+        // Máquina de refrescos con grifos y vasos de muestra.
+        grupo.add(malla(geo('maquina', () => new THREE.BoxGeometry(0.6, 0.5, 0.36)), mat('#c23b3b', { rugosidad: 0.35 }), 0, 1.17, -0.2));
+        grupo.add(malla(geo('maquina-panel', () => new THREE.BoxGeometry(0.5, 0.18, 0.02)), mat('#f6efe2'), 0, 1.3, -0.01, false));
+        for (const dx of [-0.17, 0, 0.17]) {
+          grupo.add(malla(geo('grifo-bebida', () => new THREE.BoxGeometry(0.05, 0.08, 0.08)), mat(PALETA.aceroOscuro), dx, 1.02, 0.0, false));
+        }
+        grupo.add(malla(geo('bandeja-goteo', () => new THREE.BoxGeometry(0.56, 0.02, 0.18)), mat(PALETA.acero, { metal: 0.6 }), 0, 0.93, 0.05, false));
+        const muestras = ['refresco', 'jugo'];
+        muestras.forEach((t, i) => {
+          const m = crearMallaBebida(t);
+          m.position.set(-0.36 + i * 0.72, 0.92, 0.3);
+          grupo.add(m);
+        });
+        v.alturaTope = 0.92;
+        break;
+      }
       case 'fregadero': {
         mueble(PALETA.acero, 0.7);
         grupo.add(malla(geo('pila-agua', () => new THREE.BoxGeometry(0.62, 0.02, 0.52)), mat('#5a8fa8', { rugosidad: 0.15, metal: 0.2 }), 0, 0.905, 0, false));
@@ -348,6 +412,53 @@ export class KitchenView {
     grupo.add(hueco.ancla);
     this.estaciones.set(e.id, v);
     this.obstaculos.push({ minX: e.x - caja.hx, maxX: e.x + caja.hx, minZ: e.z - caja.hz, maxZ: e.z + caja.hz });
+  }
+
+  /** Plantas, cuadros, lámparas y altavoces comprados (GDD sección 9). */
+  private crearDecoracion(): void {
+    const piezas = (this.layout.decoracion as { id: string; piezas: { x: number; z: number; tipo: string; giro?: number }[] }[])
+      .filter((d) => this.aspecto.decoracion.includes(d.id))
+      .flatMap((d) => d.piezas);
+    // Las lámparas también cuelgan sobre las mesas de la sala nueva.
+    if (this.aspecto.ampliado && this.aspecto.decoracion.includes('lamparas')) {
+      for (const m of this.layout.ampliacion.mesas) piezas.push({ x: m.x, z: m.z, tipo: 'lampara' });
+    }
+    for (const p of piezas) {
+      // Con la pared vieja abierta, sus cuadros pasan a la pared de la sala nueva.
+      if (this.aspecto.ampliado && p.tipo === 'cuadro' && p.x < this.layout.sala.minX + 0.1 && p.z > this.layout.ampliacion.aberturaMinZ) {
+        p.x = this.minX + 0.02;
+      }
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = p.giro ?? 0;
+      switch (p.tipo) {
+        case 'planta':
+          g.add(malla(geo('maceta', () => new THREE.CylinderGeometry(0.2, 0.15, 0.36, 8)), mat('#b5653a'), 0, 0.18, 0));
+          for (const [x, y, z, r] of [[0, 0.62, 0, 0.26], [0.12, 0.5, 0.08, 0.18], [-0.1, 0.52, -0.06, 0.2]]) {
+            g.add(malla(geo(`hoja-planta-${r}`, () => new THREE.IcosahedronGeometry(r, 0)), mat(r > 0.2 ? '#3f8f4a' : '#5cae5a'), x, y, z));
+          }
+          this.obstaculos.push({ minX: p.x - 0.22, maxX: p.x + 0.22, minZ: p.z - 0.22, maxZ: p.z + 0.22 });
+          break;
+        case 'cuadro':
+          g.add(malla(geo('marco', () => new THREE.BoxGeometry(0.9, 0.62, 0.04)), mat('#6b4a2b'), 0, 1.55, 0, false));
+          g.add(malla(geo('lienzo', () => new THREE.BoxGeometry(0.78, 0.5, 0.02)), mat('#f2d38a'), 0, 1.55, 0.02, false));
+          g.add(malla(geo('lienzo-sol', () => new THREE.CircleGeometry(0.09, 10)), mat('#e2643a'), 0.18, 1.62, 0.035, false));
+          g.add(malla(geo('lienzo-monte', () => new THREE.ConeGeometry(0.22, 0.24, 3)), mat('#5a9e6f'), -0.12, 1.42, 0.035, false));
+          break;
+        case 'lampara':
+          g.add(malla(geo('cable-lampara', () => new THREE.CylinderGeometry(0.01, 0.01, 0.6, 4)), mat('#222222'), 0, 2.1, 0, false));
+          g.add(malla(geo('pantalla-lampara', () => new THREE.ConeGeometry(0.28, 0.22, 12, 1, true)), mat('#2f6f8f', { rugosidad: 0.4 }), 0, 1.75, 0, false));
+          g.add(malla(geo('bombilla-lampara', () => new THREE.SphereGeometry(0.07, 8, 6)), mat('#ffe6a6', { emisivo: '#ffcf6a' }), 0, 1.66, 0, false));
+          break;
+        case 'altavoz':
+          g.add(malla(geo('altavoz', () => new THREE.BoxGeometry(0.34, 0.6, 0.3)), mat('#2a2d33'), 0, 0.3, 0));
+          g.add(malla(geo('cono', () => new THREE.CylinderGeometry(0.1, 0.1, 0.02, 12)), mat('#55595f'), 0, 0.38, 0.16, false).rotateX(Math.PI / 2));
+          g.add(malla(geo('nota', () => new THREE.BoxGeometry(0.06, 0.18, 0.02)), mat('#f2c14e', { emisivo: '#f2c14e' }), 0.05, 0.82, 0, false));
+          this.obstaculos.push({ minX: p.x - 0.2, maxX: p.x + 0.2, minZ: p.z - 0.2, maxZ: p.z + 0.2 });
+          break;
+      }
+      this.grupo.add(g);
+    }
   }
 
   private crearFuego(grupo: THREE.Group, v: VistaEstacion): void {
@@ -478,6 +589,18 @@ export class KitchenView {
     grupo.add(malla(geo('florero', () => new THREE.CylinderGeometry(0.04, 0.05, 0.14, 8)), mat('#5f8fb0', { rugosidad: 0.3 }), -0.32, 0.85, -0.22, false));
     grupo.add(malla(geo('flor', () => new THREE.IcosahedronGeometry(0.06, 0)), mat('#e85d75'), -0.32, 0.96, -0.22, false));
 
+    if (this.aspecto.mobiliario >= 2) {
+      // Mesas cómodas: mantel largo y cojines.
+      grupo.add(malla(geo('mantel-largo', () => new THREE.BoxGeometry(1.04, 0.3, 0.84)), mat('#c94f4f'), 0, 0.64, 0, false));
+    }
+    if (this.aspecto.mobiliario >= 1) {
+      for (const lado of [-1, 1]) {
+        grupo.add(malla(geo('cojin', () => new THREE.BoxGeometry(0.38, 0.05, 0.36)), mat('#e0a13a'), 0, 0.5, lado * 0.75, false));
+      }
+    }
+    const vasos = new THREE.Group();
+    vasos.position.y = 0.78;
+    grupo.add(vasos);
     // Un hueco por comensal: el del pasillo (sur) y el de la pareja (norte).
     const huecos = [0.18, -0.18].map((z) => {
       const h = new Hueco();
@@ -485,7 +608,7 @@ export class KitchenView {
       grupo.add(h.ancla);
       return h;
     });
-    this.mesas.set(m.id, { mesa: m, grupo, huecos });
+    this.mesas.set(m.id, { mesa: m, grupo, huecos, vasos, firmaVasos: '' });
     this.obstaculos.push({ minX: m.x - 0.5, maxX: m.x + 0.5, minZ: m.z - 0.4, maxZ: m.z + 0.4 });
   }
 

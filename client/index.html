@@ -27,7 +27,7 @@
           <span class="placa-titulo">Reputación</span>
           <strong id="hud-reputacion"><small>Sin reseñas</small></strong>
         </div>
-        <button id="boton-gestion" type="button" class="boton-gestion">Mercado y menú <kbd>Tab</kbd></button>
+        <button id="boton-gestion" type="button" class="boton-gestion">Gestión <kbd>Tab</kbd></button>
       </section>
 
       <section id="tickets" aria-label="Pedidos"></section>
@@ -52,7 +52,10 @@
           <header class="panel-cabecera">
             <nav class="panel-pestanas">
               <button type="button" data-accion="pestana" data-valor="mercado">Mercado</button>
-              <button type="button" data-accion="pestana" data-valor="menu">Menú del día</button>
+              <button type="button" data-accion="pestana" data-valor="menu">Menú</button>
+              <button type="button" data-accion="pestana" data-valor="licencias">Licencias</button>
+              <button type="button" data-accion="pestana" data-valor="personal">Personal</button>
+              <button type="button" data-accion="pestana" data-valor="local">Local</button>
             </nav>
             <span id="panel-caja">Caja: 0 €</span>
             <button type="button" class="panel-cerrar" data-accion="cerrar" aria-label="Cerrar">✕ <kbd>Tab</kbd></button>
@@ -63,20 +66,20 @@
 
       <section id="pantalla-inicio" class="pantalla">
         <div class="tarjeta">
-          <p class="sobretitulo">Fase 1 · Un jugador</p>
+          <p class="sobretitulo">Fase 2 · Gestión</p>
           <h1>Fogones Online</h1>
-          <p class="lema">Tu primer local: compra en el mercado, elige el menú y sus precios, cocina y cobra. Mantén la caja en positivo y sube la reputación día a día.</p>
+          <p class="lema">Tu primer local: compra en el mercado, elige el menú y sus precios, cocina y cobra. Con lo que ganes, compra licencias, contrata personal, mejora la cocina y amplía el local.</p>
           <div class="recetas">
-            <div><strong>Preparación</strong><span>compra ingredientes y ajusta el menú (<kbd>Tab</kbd>), luego abre</span></div>
+            <div><strong>Preparación</strong><span>mercado, menú, licencias, personal y mejoras (<kbd>Tab</kbd>), luego abre</span></div>
             <div><strong>Servicio</strong><span>toma pedidos, cocina, sirve y cobra; cada día llega más gente</span></div>
-            <div><strong>Cierre</strong><span>alquiler, luz y caducidad; tres cierres en negativo y quiebras</span></div>
+            <div><strong>Cierre</strong><span>alquiler, salarios, luz y caducidad; tres cierres en negativo y quiebras</span></div>
           </div>
           <ul class="controles">
             <li><kbd>WASD</kbd> moverse · <kbd>Shift</kbd> correr</li>
             <li><kbd>E</kbd> coger / soltar / servir</li>
-            <li><kbd>1</kbd>–<kbd>4</kbd> elegir ingrediente en neveras y despensa</li>
+            <li><kbd>1</kbd>–<kbd>5</kbd> elegir ingrediente o bebida</li>
             <li><kbd>Espacio</kbd> mantener: cortar, fregar, apagar</li>
-            <li><kbd>Tab</kbd> mercado y menú · <kbd>R</kbd> girar · <kbd>rueda</kbd> zoom</li>
+            <li><kbd>Tab</kbd> gestión · <kbd>R</kbd> girar · <kbd>rueda</kbd> zoom</li>
           </ul>
           <div class="botones-inicio">
             <button id="boton-continuar" type="button" class="boton-principal" hidden>Continuar</button>
