@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#1c2a33" />
     <link rel="icon" href="data:," />
-    <title>Fogones Online · Prototipo</title>
+    <title>Fogones Online</title>
   </head>
   <body>
     <main id="app">
@@ -14,9 +14,10 @@
 
       <section id="hud-izquierda" aria-live="polite">
         <div class="placa placa-reloj">
-          <span class="placa-titulo">Jornada 1 · Servicio</span>
-          <strong id="hud-reloj">4:00</strong>
+          <span class="placa-titulo" id="hud-fase">Día 1 · Preparación</span>
+          <strong id="hud-reloj">2:00</strong>
           <div class="reloj-barra"><i id="hud-reloj-barra"></i></div>
+          <button id="boton-abrir" type="button">Abrir ya</button>
         </div>
         <div class="placa">
           <span class="placa-titulo">Caja</span>
@@ -26,12 +27,14 @@
           <span class="placa-titulo">Reputación</span>
           <strong id="hud-reputacion"><small>Sin reseñas</small></strong>
         </div>
+        <button id="boton-gestion" type="button" class="boton-gestion">Mercado y menú <kbd>Tab</kbd></button>
       </section>
 
       <section id="tickets" aria-label="Pedidos"></section>
       <div id="avisos" aria-live="polite"></div>
 
       <section id="hud-abajo">
+        <div id="selector" hidden></div>
         <div id="hud-mano">Manos libres</div>
         <div id="hud-pista"></div>
       </section>
@@ -44,32 +47,51 @@
         </div>
       </div>
 
+      <section id="panel-gestion" class="pantalla pantalla-panel" hidden>
+        <div class="tarjeta panel" role="dialog" aria-label="Gestión del restaurante">
+          <header class="panel-cabecera">
+            <nav class="panel-pestanas">
+              <button type="button" data-accion="pestana" data-valor="mercado">Mercado</button>
+              <button type="button" data-accion="pestana" data-valor="menu">Menú del día</button>
+            </nav>
+            <span id="panel-caja">Caja: 0 €</span>
+            <button type="button" class="panel-cerrar" data-accion="cerrar" aria-label="Cerrar">✕ <kbd>Tab</kbd></button>
+          </header>
+          <div id="panel-cuerpo"></div>
+        </div>
+      </section>
+
       <section id="pantalla-inicio" class="pantalla">
         <div class="tarjeta">
-          <p class="sobretitulo">Prototipo · Fase 0</p>
+          <p class="sobretitulo">Fase 1 · Un jugador</p>
           <h1>Fogones Online</h1>
-          <p class="lema">Abre tu primer local: cocina, sirve y cobra antes de que los clientes pierdan la paciencia.</p>
+          <p class="lema">Tu primer local: compra en el mercado, elige el menú y sus precios, cocina y cobra. Mantén la caja en positivo y sube la reputación día a día.</p>
           <div class="recetas">
-            <div><strong>Ensalada</strong><span>lechuga cortada + tomate cortado</span></div>
-            <div><strong>Hamburguesa</strong><span>pan + carne a la plancha + lechuga cortada</span></div>
+            <div><strong>Preparación</strong><span>compra ingredientes y ajusta el menú (<kbd>Tab</kbd>), luego abre</span></div>
+            <div><strong>Servicio</strong><span>toma pedidos, cocina, sirve y cobra; cada día llega más gente</span></div>
+            <div><strong>Cierre</strong><span>alquiler, luz y caducidad; tres cierres en negativo y quiebras</span></div>
           </div>
           <ul class="controles">
-            <li><kbd>WASD</kbd> moverse</li>
+            <li><kbd>WASD</kbd> moverse · <kbd>Shift</kbd> correr</li>
             <li><kbd>E</kbd> coger / soltar / servir</li>
+            <li><kbd>1</kbd>–<kbd>4</kbd> elegir ingrediente en neveras y despensa</li>
             <li><kbd>Espacio</kbd> mantener: cortar, fregar, apagar</li>
-            <li><kbd>Shift</kbd> correr</li>
-            <li><kbd>R</kbd> girar cámara · <kbd>rueda</kbd> zoom</li>
+            <li><kbd>Tab</kbd> mercado y menú · <kbd>R</kbd> girar · <kbd>rueda</kbd> zoom</li>
           </ul>
-          <button id="boton-empezar" type="button" class="boton-principal">Abrir el restaurante</button>
+          <div class="botones-inicio">
+            <button id="boton-continuar" type="button" class="boton-principal" hidden>Continuar</button>
+            <button id="boton-empezar" type="button" class="boton-principal">Abrir el restaurante</button>
+          </div>
         </div>
       </section>
 
       <section id="pantalla-resumen" class="pantalla" hidden>
         <div class="tarjeta">
-          <p class="sobretitulo">Cierre del día</p>
-          <h2>Resumen de la jornada</h2>
+          <p class="sobretitulo" id="resumen-sobretitulo">Cierre del día</p>
+          <h2 id="resumen-titulo">Resumen de la jornada</h2>
           <div id="resumen-cuerpo"></div>
-          <button id="boton-reiniciar" type="button" class="boton-principal">Otra jornada</button>
+          <button id="boton-siguiente" type="button" class="boton-principal">Siguiente día</button>
+          <button id="boton-nueva" type="button" class="boton-principal" hidden>Nueva partida</button>
         </div>
       </section>
     </main>

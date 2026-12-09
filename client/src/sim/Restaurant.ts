@@ -1,7 +1,11 @@
+import type { Inventario } from './Inventario';
 import {
-  esCortable,
+  ESTADOS_COCINADOS,
+  NOMBRE_INGREDIENTE,
   nuevoIngrediente,
   nuevoPlato,
+  platoQuemado,
+  procesoDeCorte,
   puedeEmplatar,
   recetaDelPlato,
 } from './items';
@@ -14,16 +18,32 @@ import type {
   Layout,
   Mesa,
   Objeto,
+  Plato,
+  PlatoMenu,
+  Proceso,
   Receta,
   Resena,
+  TipoCliente,
   TipoEstacion,
   TipoIngrediente,
 } from './types';
 
+export type FaseJornada = 'preparacion' | 'servicio' | 'ultimos' | 'cerrado';
+
+/** Lo que la partida le presta a la jornada: día, menú, stock y caja. */
+export type ContextoJornada = {
+  dia: number;
+  menu: PlatoMenu[];
+  inventario: Inventario;
+  /** Caja compartida con la partida (se modifica en vivo). */
+  cuenta: { caja: number };
+  reputacion: number;
+};
+
 export type Estadisticas = {
   atendidos: number;
   perdidos: number;
-  ingresos: number;
+  ventas: number;
   propinas: number;
   platosQuemados: number;
   incendios: number;
@@ -32,29 +52,27 @@ export type Estadisticas = {
 const COLORES_CAMISA = [0x3f7fbf, 0xc44d58, 0x5a9e6f, 0xe0a13a, 0x8a5bb5, 0x2f9c9c, 0xd16b9e, 0x6b6b6b];
 
 /**
- * Simulación de una jornada en un restaurante. Determinista dado el mismo RNG y
- * la misma secuencia de llamadas: la capa visual solo lee el estado y envía
- * intenciones (interactuar, usar).
+ * Simulación de una jornada (preparación, servicio y últimos clientes).
+ * Determinista dado el mismo RNG y la misma secuencia de llamadas: la capa
+ * visual solo lee el estado y envía intenciones (interactuar, usar, tomarDe).
  */
 export class Restaurant {
   readonly estaciones: Estacion[];
   readonly mesas: Mesa[];
   readonly clientes: Cliente[] = [];
   readonly recetas: Receta[];
+  readonly procesos: Proceso[];
+  readonly tiposCliente: TipoCliente[];
+  /** Reseñas de hoy. */
   readonly resenas: Resena[] = [];
-  readonly stats: Estadisticas = {
-    atendidos: 0,
-    perdidos: 0,
-    ingresos: 0,
-    propinas: 0,
-    platosQuemados: 0,
-    incendios: 0,
-  };
+  readonly stats: Estadisticas = { atendidos: 0, perdidos: 0, ventas: 0, propinas: 0, platosQuemados: 0, incendios: 0 };
 
   enMano: Objeto | null = null;
-  dinero = 0;
+  fase: FaseJornada = 'preparacion';
+  /** Segundos transcurridos en la fase actual. */
+  tiempoFase = 0;
+  /** Segundos de servicio transcurridos. */
   tiempo = 0;
-  terminada = false;
 
   private eventos: EventoJuego[] = [];
   private siguienteCliente: number;
@@ -64,14 +82,19 @@ export class Restaurant {
     readonly balance: Balance,
     readonly layout: Layout,
     private rng: () => number,
+    readonly ctx: ContextoJornada,
   ) {
     this.recetas = balance.recetas as Receta[];
+    this.procesos = balance.procesos as Proceso[];
+    this.tiposCliente = balance.clientes.tipos;
     this.estaciones = layout.estaciones.map((e) => ({
       id: e.id,
       tipo: e.tipo as TipoEstacion,
+      nombre: (e as { nombre?: string }).nombre,
       x: e.x,
       z: e.z,
-      ingrediente: (e as { ingrediente?: TipoIngrediente }).ingrediente,
+      ingredientes: ((e as { ingredientes?: string[] }).ingredientes ?? []) as TipoIngrediente[],
+      seleccion: 0,
       objeto: null,
       pila: e.tipo === 'platos' ? balance.estaciones.platosLimpiosIniciales : 0,
       progreso: 0,
@@ -80,7 +103,7 @@ export class Restaurant {
       extincion: 0,
       tieneExtintor: e.tipo === 'extintor',
     }));
-    this.mesas = layout.mesas.map((m) => ({ id: m.id, x: m.x, z: m.z, objeto: null, clienteId: null }));
+    this.mesas = layout.mesas.map((m) => ({ id: m.id, x: m.x, z: m.z, platos: [], clienteId: null }));
     this.siguienteCliente = balance.jornada.primerClienteSegundos;
   }
 
@@ -88,17 +111,28 @@ export class Restaurant {
     return this.balance.jornada.duracionSegundos;
   }
 
-  get reputacion(): number {
-    if (this.resenas.length === 0) return 0;
-    // Las reseñas recientes pesan más (GDD sección 6).
-    let suma = 0;
-    let pesos = 0;
-    this.resenas.forEach((r, i) => {
-      const peso = 1 + i / this.resenas.length;
-      suma += r.estrellas * peso;
-      pesos += peso;
-    });
-    return suma / pesos;
+  get terminada(): boolean {
+    return this.fase === 'cerrado';
+  }
+
+  /** Segundos que quedan de la fase actual (preparación o servicio). */
+  get restante(): number {
+    const j = this.balance.jornada;
+    if (this.fase === 'preparacion') return Math.max(0, j.segundosPreparacion - this.tiempoFase);
+    if (this.fase === 'servicio') return Math.max(0, this.duracion - this.tiempo);
+    if (this.fase === 'ultimos') return Math.max(0, j.segundosGraciaCierre - this.tiempoFase);
+    return 0;
+  }
+
+  /** Recetas del menú de hoy. */
+  get recetasMenu(): Receta[] {
+    return this.ctx.menu.map((m) => this.receta(m.recetaId));
+  }
+
+  precio(recetaId: string): number {
+    const receta = this.receta(recetaId);
+    const factor = this.ctx.menu.find((m) => m.recetaId === recetaId)?.factor ?? 1;
+    return Math.round(receta.precio * factor);
   }
 
   estacion(id: string): Estacion | undefined {
@@ -113,10 +147,24 @@ export class Restaurant {
     return id === null ? undefined : this.clientes.find((c) => c.id === id);
   }
 
+  receta(id: string): Receta {
+    const receta = this.recetas.find((r) => r.id === id);
+    if (!receta) throw new Error(`Receta desconocida: ${id}`);
+    return receta;
+  }
+
   sacarEventos(): EventoJuego[] {
     const salida = this.eventos;
     this.eventos = [];
     return salida;
+  }
+
+  /** Abre las puertas: termina la preparación. */
+  abrir(): void {
+    if (this.fase !== 'preparacion') return;
+    this.fase = 'servicio';
+    this.tiempoFase = 0;
+    this.emitir({ tipo: 'abierto' });
   }
 
   // ---------------------------------------------------------------------------
@@ -127,11 +175,54 @@ export class Restaurant {
     if (this.terminada) return;
     const estacion = this.estacion(id);
     if (estacion) {
-      this.interactuarEstacion(estacion);
+      if (estacion.tipo === 'dispensador') this.tomarDe(id, estacion.seleccion);
+      else this.interactuarEstacion(estacion);
       return;
     }
     const mesa = this.mesa(id);
     if (mesa) this.interactuarMesa(mesa);
+  }
+
+  /** Coge el ingrediente `indice` de un dispensador (teclas 1–4 o botones). */
+  tomarDe(id: string, indice: number): void {
+    if (this.terminada) return;
+    const e = this.estacion(id);
+    if (!e || e.tipo !== 'dispensador') return;
+    const tipo = e.ingredientes[indice];
+    if (!tipo) return;
+    const mano = this.enMano;
+
+    // Devolver a su sitio un ingrediente crudo de este dispensador.
+    if (mano?.clase === 'ingrediente' && mano.estado === 'crudo' && e.ingredientes.includes(mano.tipo)) {
+      this.ctx.inventario.meter(mano.tipo, 1, mano.caduca ?? this.ctx.dia);
+      this.enMano = null;
+      this.emitir({ tipo: 'soltar', objeto: mano });
+      return;
+    }
+    if (mano && mano.clase !== 'plato') {
+      this.invalido('Tienes las manos ocupadas');
+      return;
+    }
+    if (this.ctx.inventario.cantidad(tipo) <= 0) {
+      this.emitir({ tipo: 'sinStock', ingrediente: tipo });
+      this.invalido(`No queda ${NOMBRE_INGREDIENTE[tipo].toLowerCase()}: pídelo al mercado (Tab)`);
+      return;
+    }
+    e.seleccion = indice;
+    if (mano?.clase === 'plato') {
+      // Directo al plato (p. ej. el pan), sin pasar por la mano.
+      const ing = nuevoIngrediente(tipo);
+      if (this.motivoEmplatar(mano, ing)) {
+        this.invalido(this.motivoEmplatar(mano, ing)!);
+        return;
+      }
+      ing.caduca = this.ctx.inventario.sacar(tipo) ?? undefined;
+      mano.contenido.push(ing);
+      this.emitir({ tipo: 'emplatar', objeto: ing });
+      return;
+    }
+    const caduca = this.ctx.inventario.sacar(tipo);
+    this.tomar(nuevoIngrediente(tipo, caduca ?? undefined));
   }
 
   /** Tecla Espacio mantenida: cortar, fregar o apagar fuego. Devuelve si hubo progreso. */
@@ -154,12 +245,14 @@ export class Restaurant {
       return true;
     }
 
-    if (e.tipo === 'tabla' && esCortable(e.objeto)) {
+    const corte = e.tipo === 'tabla' ? procesoDeCorte(e.objeto, this.procesos) : null;
+    if (corte && e.objeto?.clase === 'ingrediente') {
       const ing = e.objeto;
-      ing.corte = Math.min(1, ing.corte + dt / cfg.segundosCortar);
+      ing.corte = Math.min(1, ing.corte + dt / corte.segundos);
       this.emitir({ tipo: 'cortando' });
       if (ing.corte >= 1) {
-        ing.estado = 'cortado';
+        ing.estado = corte.a;
+        ing.corte = 0;
         this.emitir({ tipo: 'cortado', estacionId: e.id });
       }
       return true;
@@ -180,6 +273,13 @@ export class Restaurant {
     return false;
   }
 
+  /** ¿Acepta esta estación de cocción el ingrediente? */
+  aceptaCoccion(tipoEstacion: TipoEstacion, ing: Ingrediente): boolean {
+    return this.procesos.some(
+      (p) => !p.manual && p.estacion === tipoEstacion && p.tipo === ing.tipo && (p.de === ing.estado || p.a === ing.estado),
+    );
+  }
+
   private interactuarEstacion(e: Estacion): void {
     const mano = this.enMano;
 
@@ -189,21 +289,6 @@ export class Restaurant {
     }
 
     switch (e.tipo) {
-      case 'dispensador': {
-        const tipo = e.ingrediente!;
-        if (mano === null) {
-          this.tomar(nuevoIngrediente(tipo));
-        } else if (mano.clase === 'ingrediente' && mano.tipo === tipo && mano.estado === 'crudo') {
-          this.enMano = null; // devolverlo a la nevera
-          this.emitir({ tipo: 'soltar', objeto: mano });
-        } else if (mano.clase === 'plato') {
-          this.emplatar(mano, nuevoIngrediente(tipo));
-        } else {
-          this.invalido('Tienes las manos ocupadas');
-        }
-        return;
-      }
-
       case 'platos': {
         if (mano === null) {
           if (e.pila <= 0) {
@@ -263,32 +348,60 @@ export class Restaurant {
         return;
       }
 
-      case 'plancha': {
+      case 'plancha':
+      case 'freidora':
+      case 'olla': {
         if (mano?.clase === 'ingrediente') {
-          if (mano.tipo !== 'carne') {
-            this.invalido('En la plancha solo va la carne');
+          if (!this.aceptaCoccion(e.tipo, mano)) {
+            this.invalido(this.motivoCoccion(e.tipo, mano));
             return;
           }
           if (e.objeto) {
-            this.invalido('La plancha está ocupada');
+            this.invalido('Está ocupada');
             return;
           }
+          mano.coccion = mano.estado === 'crudo' || mano.estado === 'cortado' ? 0 : mano.coccion;
           e.objeto = mano;
+          e.segundosQuemado = 0;
           this.enMano = null;
           this.emitir({ tipo: 'soltar', objeto: mano });
           return;
         }
-        // Sin carne en mano se comporta como una superficie más (coger / emplatar).
-        this.superficie(e);
+        if (mano?.clase === 'plato' && e.objeto?.clase === 'ingrediente') {
+          if (this.emplatar(mano, e.objeto)) {
+            e.objeto = null;
+            e.segundosQuemado = 0;
+          }
+          return;
+        }
+        if (mano === null && e.objeto) {
+          const o = e.objeto;
+          e.objeto = null;
+          e.segundosQuemado = 0;
+          this.tomar(o);
+          return;
+        }
+        if (mano) this.invalido('Aquí solo se cocina');
         return;
       }
 
       case 'encimera':
       case 'tabla':
       case 'pase':
+      case 'dispensador':
         this.superficie(e);
         return;
     }
+  }
+
+  private motivoCoccion(tipo: TipoEstacion, ing: Ingrediente): string {
+    const nombre = { plancha: 'la plancha', freidora: 'la freidora', olla: 'la olla' }[tipo as 'plancha'] ?? 'aquí';
+    const proceso = this.procesos.find((p) => !p.manual && p.estacion === tipo && p.tipo === ing.tipo);
+    if (proceso && proceso.de === 'cortado' && ing.estado === 'crudo') return 'Córtalo primero en la tabla';
+    if (proceso) return 'Ya está hecho';
+    const donde = this.procesos.find((p) => !p.manual && p.tipo === ing.tipo);
+    if (donde) return `Eso va en ${{ plancha: 'la plancha', freidora: 'la freidora', olla: 'la olla' }[donde.estacion as 'plancha']}`;
+    return `Eso no va en ${nombre}`;
   }
 
   /** Reglas comunes de dejar, coger y combinar sobre una superficie. */
@@ -314,7 +427,6 @@ export class Restaurant {
       return;
     }
 
-    // Combinar: plato en mano + ingrediente sobre la estación, o al revés.
     if (mano.clase === 'plato' && sobre.clase === 'ingrediente') {
       if (this.emplatar(mano, sobre)) e.objeto = null;
       return;
@@ -323,11 +435,24 @@ export class Restaurant {
       if (this.emplatar(sobre, mano)) this.enMano = null;
       return;
     }
+    if (mano.clase === 'plato' && sobre.clase === 'plato' && !mano.sucio && !sobre.sucio) {
+      // Pasar todo de un plato a otro vacío.
+      if (sobre.contenido.length === 0 && mano.contenido.length > 0) {
+        sobre.contenido = mano.contenido;
+        mano.contenido = [];
+        this.emitir({ tipo: 'soltar', objeto: sobre });
+        return;
+      }
+    }
     this.invalido('Ahí ya hay algo');
   }
 
-  private emplatar(plato: Extract<Objeto, { clase: 'plato' }>, ing: Ingrediente): boolean {
-    const motivo = puedeEmplatar(plato, ing);
+  private motivoEmplatar(plato: Plato, ing: Ingrediente): string | null {
+    return puedeEmplatar(plato, ing, this.recetas, this.balance.estaciones.maxIngredientesPlato);
+  }
+
+  private emplatar(plato: Plato, ing: Ingrediente): boolean {
+    const motivo = this.motivoEmplatar(plato, ing);
     if (motivo) {
       this.invalido(motivo);
       return false;
@@ -342,11 +467,10 @@ export class Restaurant {
     const mano = this.enMano;
 
     if (!cliente) {
-      // Mesa vacía: recoger el plato sucio que dejó el cliente anterior.
-      if (mesa.objeto && mano === null) {
-        this.tomar(mesa.objeto);
-        mesa.objeto = null;
-      } else if (mesa.objeto) {
+      // Mesa vacía: recoger los platos sucios que dejó el cliente anterior.
+      if (mesa.platos.length > 0 && mano === null) {
+        this.tomar(mesa.platos.pop()!);
+      } else if (mesa.platos.length > 0) {
         this.invalido('Tienes las manos ocupadas');
       }
       return;
@@ -355,56 +479,96 @@ export class Restaurant {
     switch (cliente.fase) {
       case 'pidiendo':
         cliente.fase = 'esperandoComida';
-        cliente.pacienciaMax = this.balance.clientes.paciencia.comida;
+        cliente.pacienciaMax = this.balance.clientes.paciencia.comida * cliente.factorPaciencia * cliente.pedido.length ** 0.5;
         cliente.paciencia = cliente.pacienciaMax;
         cliente.pedidoEn = this.tiempo;
-        this.emitir({ tipo: 'pedidoTomado', clienteId: cliente.id, recetaId: cliente.recetaId });
+        this.emitir({ tipo: 'pedidoTomado', clienteId: cliente.id, recetas: [...cliente.pedido] });
         return;
 
       case 'esperandoComida': {
         if (mano?.clase !== 'plato') {
-          this.invalido('Trae el plato que ha pedido');
+          this.invalido('Trae el plato que han pedido');
           return;
         }
         const receta = recetaDelPlato(mano, this.recetas);
-        if (!receta || receta.id !== cliente.recetaId) {
+        const pendientes = this.pendientes(cliente);
+        if (!receta || !pendientes.includes(receta.id)) {
           this.emitir({ tipo: 'platoEquivocado', clienteId: cliente.id });
-          this.invalido('Ese no es el plato que pidió');
+          this.invalido(receta ? `No han pedido ${receta.nombre.toLowerCase()}` : 'Ese plato no está completo');
           return;
         }
-        cliente.calidad = this.calcularCalidad(receta, mano, this.tiempo - cliente.pedidoEn);
-        cliente.servidoEn = this.tiempo;
-        cliente.platoQuemado = mano.contenido.some((c) => c.estado === 'quemado');
-        cliente.fase = 'comiendo';
-        cliente.comiendoRestante = this.balance.clientes.segundosComiendo;
-        mesa.objeto = mano;
+        const calidad = this.calcularCalidad(receta, mano, this.tiempo - cliente.pedidoEn);
+        const quemado = platoQuemado(mano);
+        cliente.servidos.push({ recetaId: receta.id, calidad, quemado });
+        if (quemado) this.stats.platosQuemados += 1;
+        mesa.platos.push(mano);
         this.enMano = null;
-        if (mano.contenido.some((c) => c.estado === 'quemado')) this.stats.platosQuemados += 1;
-        this.emitir({ tipo: 'servido', clienteId: cliente.id, calidad: cliente.calidad });
+        this.emitir({ tipo: 'servido', clienteId: cliente.id, calidad });
+        if (cliente.servidos.length >= cliente.pedido.length) {
+          cliente.calidad = Math.round(cliente.servidos.reduce((s, x) => s + x.calidad, 0) / cliente.servidos.length);
+          cliente.fase = 'comiendo';
+          cliente.comiendoRestante = this.balance.clientes.segundosComiendo;
+        }
         return;
       }
 
-      case 'esperandoCuenta': {
-        const receta = this.receta(cliente.recetaId);
-        const rapidez = cliente.paciencia / cliente.pacienciaMax;
-        const propina = Math.round(
-          receta.precio * this.balance.clientes.propinaMaxima * (cliente.calidad / 100) * (0.5 + rapidez / 2),
-        );
-        const total = receta.precio + propina;
-        this.dinero += total;
-        this.stats.ingresos += total;
-        this.stats.propinas += propina;
-        this.stats.atendidos += 1;
-        this.emitir({ tipo: 'cobrado', clienteId: cliente.id, total, propina });
-        this.resenar(cliente, this.estrellasPorCalidad(cliente.calidad), this.motivo(cliente));
-        this.irse(cliente);
+      case 'esperandoCuenta':
+        this.cobrar(cliente);
         return;
-      }
 
       default:
-        if (mesa.objeto === null && mano === null) return;
-        this.invalido('El cliente está comiendo');
+        if (mano) this.invalido('Están comiendo');
     }
+  }
+
+  /** Recetas pedidas que aún no se han servido. */
+  pendientes(c: Cliente): string[] {
+    const quedan = [...c.pedido];
+    for (const s of c.servidos) {
+      const i = quedan.indexOf(s.recetaId);
+      if (i >= 0) quedan.splice(i, 1);
+    }
+    return quedan;
+  }
+
+  private cobrar(c: Cliente): void {
+    const cfg = this.balance.clientes;
+    const base = c.pedido.reduce((s, r) => s + this.precio(r), 0);
+    const cuenta = Math.round(base * c.tipo.pago);
+    const rapidez = c.fase === 'esperandoCuenta' ? c.paciencia / c.pacienciaMax : 0.5;
+    // Con prisa: propina doble solo si se le atendió bien y rápido (la calidad ya mide la espera).
+    const rapido = c.calidad >= 85;
+    const extra = c.tipo.id === 'prisa' ? (rapido ? c.tipo.propina : 0.5) : c.tipo.propina;
+    const propina = Math.round(base * cfg.propinaMaxima * (c.calidad / 100) * (0.5 + rapidez / 2) * extra);
+    const total = cuenta + propina;
+    this.ctx.cuenta.caja += total;
+    this.stats.ventas += cuenta;
+    this.stats.propinas += propina;
+    this.stats.atendidos += 1;
+    this.emitir({ tipo: 'cobrado', clienteId: c.id, total, propina });
+    const [estrellas, motivo] = this.valorar(c);
+    this.resenar(c, estrellas, motivo);
+    this.irse(c);
+  }
+
+  /** Estrellas y motivo según la calidad percibida (precio y exigencia del tipo). */
+  private valorar(c: Cliente): [number, string] {
+    const cfg = this.balance.calidad;
+    const factor = c.pedido.reduce((s, r) => s + (this.ctx.menu.find((m) => m.recetaId === r)?.factor ?? 1), 0) / c.pedido.length;
+    const ajuste = factor >= 1 ? -(factor - 1) * cfg.exigenciaPorPrecioCaro : (1 - factor) * cfg.toleranciaPorPrecioBarato;
+    const percibida = c.calidad + ajuste;
+    let estrellas = percibida >= 85 ? 5 : percibida >= 70 ? 4 : percibida >= 50 ? 3 : percibida >= 30 ? 2 : 1;
+    let motivo: string;
+    if (c.servidos.some((s) => s.quemado)) motivo = 'La comida estaba quemada';
+    else if (c.calidad >= 85) motivo = factor > 1.15 ? 'Rico, aunque algo caro' : '¡Rápido y delicioso!';
+    else if (c.calidad >= 60) motivo = 'Correcto, pero algo lento';
+    else motivo = 'Tardaron mucho en servirme';
+    if (factor > 1.15 && estrellas < 4 && !c.servidos.some((s) => s.quemado)) motivo = 'Demasiado caro para lo que es';
+    if (c.tipo.calidadMinima && c.calidad < c.tipo.calidadMinima) {
+      estrellas = Math.min(estrellas, 2);
+      motivo = 'No está a la altura de un paladar exigente';
+    }
+    return [estrellas, motivo];
   }
 
   // ---------------------------------------------------------------------------
@@ -412,32 +576,68 @@ export class Restaurant {
 
   update(dt: number): void {
     if (this.terminada) return;
-    this.tiempo += dt;
+    this.tiempoFase += dt;
+    this.actualizarCoccion(dt);
 
-    this.actualizarPlanchas(dt);
-    this.actualizarLlegadas(dt);
-    this.actualizarClientes(dt);
-
-    if (this.tiempo >= this.duracion) {
-      this.terminada = true;
-      this.emitir({ tipo: 'finJornada' });
+    switch (this.fase) {
+      case 'preparacion':
+        if (this.tiempoFase >= this.balance.jornada.segundosPreparacion) this.abrir();
+        return;
+      case 'servicio':
+        this.tiempo += dt;
+        this.actualizarLlegadas();
+        this.actualizarClientes(dt);
+        if (this.tiempo >= this.duracion) this.empezarUltimos();
+        return;
+      case 'ultimos':
+        this.tiempo += dt;
+        this.actualizarClientes(dt);
+        if (this.clientes.length === 0 || this.tiempoFase >= this.balance.jornada.segundosGraciaCierre) this.cerrar();
+        return;
     }
   }
 
-  private actualizarPlanchas(dt: number): void {
+  private empezarUltimos(): void {
+    this.fase = 'ultimos';
+    this.tiempoFase = 0;
+    this.emitir({ tipo: 'ultimosClientes' });
+    // Los que aún no han pedido se van sin enfadarse: el local está cerrando.
+    for (const c of this.clientes) {
+      if (c.fase === 'cola' || c.fase === 'pidiendo' || c.fase === 'yendoAMesa') this.irse(c);
+      // Los que esperan la cuenta pagan al salir.
+      else if (c.fase === 'esperandoCuenta') this.cobrar(c);
+    }
+  }
+
+  private cerrar(): void {
+    for (const c of [...this.clientes]) {
+      if (c.fase === 'comiendo' || c.fase === 'esperandoCuenta') {
+        this.cobrar(c);
+      } else if (c.fase === 'esperandoComida') {
+        this.enfadar(c);
+      }
+    }
+    this.clientes.length = 0;
+    this.fase = 'cerrado';
+    this.emitir({ tipo: 'finJornada' });
+  }
+
+  private actualizarCoccion(dt: number): void {
     const cfg = this.balance.estaciones;
     for (const e of this.estaciones) {
-      if (e.tipo !== 'plancha' || e.enLlamas) continue;
-      const carne = e.objeto;
-      if (carne?.clase !== 'ingrediente' || carne.tipo !== 'carne') continue;
-      carne.coccion += dt;
-      if (carne.estado === 'crudo' && carne.coccion >= cfg.segundosCoccion) {
-        carne.estado = 'cocinado';
+      if (e.enLlamas || e.objeto?.clase !== 'ingrediente') continue;
+      if (e.tipo !== 'plancha' && e.tipo !== 'freidora' && e.tipo !== 'olla') continue;
+      const ing = e.objeto;
+      const p = this.procesos.find((x) => !x.manual && x.estacion === e.tipo && x.tipo === ing.tipo && (x.de === ing.estado || x.a === ing.estado || (ing.estado === 'quemado' && x.a !== 'quemado')));
+      if (!p) continue;
+      ing.coccion += dt;
+      if (ing.estado === p.de && ing.coccion >= p.segundos) {
+        ing.estado = p.a;
         this.emitir({ tipo: 'cocinado', estacionId: e.id });
-      } else if (carne.estado === 'cocinado' && carne.coccion >= cfg.segundosCoccion + cfg.segundosHastaQuemar) {
-        carne.estado = 'quemado';
+      } else if (ing.estado === p.a && p.quemaTras !== undefined && ing.coccion >= p.segundos + p.quemaTras) {
+        ing.estado = 'quemado';
         this.emitir({ tipo: 'quemado', estacionId: e.id });
-      } else if (carne.estado === 'quemado') {
+      } else if (ing.estado === 'quemado') {
         e.segundosQuemado += dt;
         if (e.segundosQuemado >= cfg.segundosHastaFuego) {
           e.enLlamas = true;
@@ -449,42 +649,76 @@ export class Restaurant {
     }
   }
 
-  private actualizarLlegadas(dt: number): void {
-    void dt;
-    if (this.tiempo >= this.siguienteCliente) {
-      this.crearCliente();
-      const j = this.balance.jornada;
-      const avance = Math.min(1, this.tiempo / this.duracion);
-      const base = j.intervaloClienteInicial + (j.intervaloClienteFinal - j.intervaloClienteInicial) * avance;
-      const variacion = 1 + (this.rng() * 2 - 1) * j.variacionIntervalo;
-      this.siguienteCliente = this.tiempo + base * variacion;
+  /** Multiplicador de afluencia según reputación y día (GDD sección 11). */
+  get afluencia(): number {
+    const p = this.balance.progresion;
+    const m = 1 + p.afluenciaPorEstrella * (this.ctx.reputacion - 3) + p.afluenciaPorDia * (this.ctx.dia - 1);
+    return Math.min(p.afluenciaMax, Math.max(p.afluenciaMin, m));
+  }
+
+  /** Multiplicador de paciencia por fama (la gente espera menos en un sitio conocido). */
+  get factorPacienciaDia(): number {
+    const p = this.balance.progresion;
+    return Math.max(p.pacienciaMinima, 1 - p.pacienciaBajaPorDia * (this.ctx.dia - 1));
+  }
+
+  private actualizarLlegadas(): void {
+    if (this.tiempo < this.siguienteCliente) return;
+    this.crearCliente();
+    const j = this.balance.jornada;
+    const avance = Math.min(1, this.tiempo / this.duracion);
+    const base = j.intervaloClienteInicial + (j.intervaloClienteFinal - j.intervaloClienteInicial) * avance;
+    const variacion = 1 + (this.rng() * 2 - 1) * j.variacionIntervalo;
+    this.siguienteCliente = this.tiempo + (base * variacion) / this.afluencia;
+  }
+
+  /** Tipos de cliente que pueden aparecer ahora mismo. */
+  tiposDisponibles(): TipoCliente[] {
+    const avance = this.tiempo / this.duracion;
+    return this.tiposCliente.filter(
+      (t) => t.desdeDia <= this.ctx.dia && this.ctx.reputacion >= t.reputacionMinima && avance <= t.soloPrimeraParte,
+    );
+  }
+
+  private elegirTipo(): TipoCliente {
+    const tipos = this.tiposDisponibles();
+    const total = tipos.reduce((s, t) => s + t.peso, 0);
+    let r = this.rng() * total;
+    for (const t of tipos) {
+      r -= t.peso;
+      if (r <= 0) return t;
     }
+    return tipos[0] ?? this.tiposCliente[0];
   }
 
   /** Crea un cliente en la puerta. Expuesto para pruebas deterministas. */
-  crearCliente(recetaId?: string): Cliente {
-    const receta = recetaId
-      ? this.receta(recetaId)
-      : this.recetas[Math.floor(this.rng() * this.recetas.length)];
+  crearCliente(recetas?: string[], tipoId?: string): Cliente {
+    const tipo = tipoId ? this.tiposCliente.find((t) => t.id === tipoId)! : this.elegirTipo();
+    const menu = this.ctx.menu.length ? this.ctx.menu : [{ recetaId: this.recetas[0].id, factor: 1 }];
+    const pedido =
+      recetas ?? Array.from({ length: tipo.comensales }, () => menu[Math.floor(this.rng() * menu.length)].recetaId);
     const puerta = this.layout.puerta;
-    const cola = this.clientes.filter((c) => c.fase === 'cola' || c.fase === 'entrando').length;
+    const cola = this.clientes.filter((c) => c.fase === 'cola').length;
+    const factor = tipo.paciencia * this.factorPacienciaDia;
     const cliente: Cliente = {
       id: this.siguienteId++,
+      tipo,
       fase: 'cola',
       mesaId: null,
       x: puerta.x,
       z: puerta.z + cola * 0.7,
       ruta: [],
-      paciencia: this.balance.clientes.paciencia.cola,
-      pacienciaMax: this.balance.clientes.paciencia.cola,
-      recetaId: receta.id,
+      factorPaciencia: factor,
+      paciencia: this.balance.clientes.paciencia.cola * factor,
+      pacienciaMax: this.balance.clientes.paciencia.cola * factor,
+      pedido,
+      servidos: [],
       colorCamisa: COLORES_CAMISA[Math.floor(this.rng() * COLORES_CAMISA.length)],
+      colorPareja: COLORES_CAMISA[Math.floor(this.rng() * COLORES_CAMISA.length)],
       pedidoEn: 0,
-      servidoEn: 0,
       calidad: 0,
       enfadado: false,
       comiendoRestante: 0,
-      platoQuemado: false,
     };
     this.clientes.push(cliente);
     this.emitir({ tipo: 'clienteLlega', clienteId: cliente.id });
@@ -493,7 +727,7 @@ export class Restaurant {
   }
 
   private sentarSiHayMesa(cliente: Cliente): boolean {
-    const mesa = this.mesas.find((m) => m.clienteId === null && m.objeto === null);
+    const mesa = this.mesas.find((m) => m.clienteId === null && m.platos.length === 0);
     if (!mesa) return false;
     mesa.clienteId = cliente.id;
     cliente.mesaId = mesa.id;
@@ -519,7 +753,7 @@ export class Restaurant {
         case 'yendoAMesa':
           if (this.andar(c, dt)) {
             c.fase = 'pidiendo';
-            c.pacienciaMax = cfg.paciencia.pedir;
+            c.pacienciaMax = cfg.paciencia.pedir * c.factorPaciencia;
             c.paciencia = c.pacienciaMax;
           }
           break;
@@ -532,12 +766,11 @@ export class Restaurant {
           c.comiendoRestante -= dt;
           if (c.comiendoRestante <= 0) {
             c.fase = 'esperandoCuenta';
-            c.pacienciaMax = cfg.paciencia.cuenta;
+            c.pacienciaMax = cfg.paciencia.cuenta * c.factorPaciencia;
             c.paciencia = c.pacienciaMax;
             const mesa = this.mesa(c.mesaId!);
-            if (mesa?.objeto) {
-              mesa.objeto = nuevoPlato(true);
-            }
+            if (mesa) mesa.platos = mesa.platos.map(() => nuevoPlato(true));
+            if (this.fase === 'ultimos') this.cobrar(c);
           }
           break;
         case 'saliendo':
@@ -548,7 +781,6 @@ export class Restaurant {
       }
     }
 
-    // Reordenar la cola en la puerta y retirar a los que ya salieron.
     let posicion = 0;
     for (const c of this.clientes) {
       if (c.fase === 'cola') {
@@ -566,12 +798,16 @@ export class Restaurant {
     c.paciencia -= dt;
     if (c.paciencia > 0) return;
     c.paciencia = 0;
+    this.enfadar(c);
+  }
+
+  private enfadar(c: Cliente): void {
     c.enfadado = true;
     this.stats.perdidos += 1;
     this.emitir({ tipo: 'enfadado', clienteId: c.id });
     const motivos: Record<string, string> = {
       cola: 'No había mesa libre',
-      pidiendo: 'Nadie me tomó el pedido',
+      pidiendo: 'Nadie nos tomó el pedido',
       esperandoComida: 'La comida nunca llegó',
       esperandoCuenta: 'Tardaron mucho en cobrarme',
     };
@@ -584,19 +820,16 @@ export class Restaurant {
     const puerta = this.layout.puerta;
     const pasillo = this.layout.pasilloClientesZ;
     c.fase = 'saliendo';
-    if (mesa) {
-      mesa.clienteId = null;
-      c.ruta = [
-        { x: mesa.x, z: pasillo },
-        { x: puerta.x, z: pasillo },
-        { x: puerta.x, z: puerta.z + 0.8 },
-      ];
-    } else {
-      c.ruta = [{ x: puerta.x, z: puerta.z + 2 }];
-    }
+    c.ruta = mesa
+      ? [
+          { x: mesa.x, z: pasillo },
+          { x: puerta.x, z: pasillo },
+          { x: puerta.x, z: puerta.z + 0.8 },
+        ]
+      : [{ x: puerta.x, z: puerta.z + 2 }];
+    if (mesa) mesa.clienteId = null;
   }
 
-  /** Avanza por la ruta. Devuelve true al llegar al último punto. */
   private andar(c: Cliente, dt: number): boolean {
     let paso = this.balance.clientes.velocidadAndar * dt;
     while (c.ruta.length > 0 && paso > 0) {
@@ -619,43 +852,34 @@ export class Restaurant {
   }
 
   // ---------------------------------------------------------------------------
-  // Calidad y reseñas (GDD sección 5 y 6)
+  // Calidad (GDD sección 5)
 
-  calcularCalidad(receta: Receta, plato: Extract<Objeto, { clase: 'plato' }>, espera: number): number {
+  calcularCalidad(receta: Receta, plato: Plato, espera: number): number {
     const cfg = this.balance.calidad;
     let calidad = 100;
-    if (plato.contenido.some((c) => c.estado === 'quemado')) calidad -= cfg.penalizacionQuemado;
+    if (platoQuemado(plato)) calidad -= cfg.penalizacionQuemado;
     const objetivo = receta.componentes.length * cfg.segundosObjetivoPorPaso;
-    const tarde = Math.max(0, espera - objetivo);
-    calidad -= Math.min(cfg.penalizacionTardeMaxima, tarde * cfg.penalizacionPorSegundoTarde);
+    calidad -= Math.min(cfg.penalizacionTardeMaxima, Math.max(0, espera - objetivo) * cfg.penalizacionPorSegundoTarde);
     return Math.max(0, Math.round(calidad));
   }
 
-  private estrellasPorCalidad(calidad: number): number {
-    if (calidad >= 85) return 5;
-    if (calidad >= 70) return 4;
-    if (calidad >= 50) return 3;
-    if (calidad >= 30) return 2;
-    return 1;
-  }
-
-  private motivo(c: Cliente): string {
-    if (c.platoQuemado) return 'La comida estaba quemada';
-    if (c.calidad >= 85) return '¡Rápido y delicioso!';
-    if (c.calidad >= 60) return 'Correcto, pero algo lento';
-    return 'Tardaron mucho en servirme';
-  }
-
   private resenar(c: Cliente, estrellas: number, motivo: string): void {
-    const resena = { clienteId: c.id, estrellas, motivo };
+    const resena = { clienteId: c.id, dia: this.ctx.dia, estrellas, motivo };
     this.resenas.push(resena);
     this.emitir({ tipo: 'resena', resena });
   }
 
-  receta(id: string): Receta {
-    const receta = this.recetas.find((r) => r.id === id);
-    if (!receta) throw new Error(`Receta desconocida: ${id}`);
-    return receta;
+  /** Comida que queda en cocina y mesas al cerrar (se desperdicia). */
+  sobrantes(): Ingrediente[] {
+    const lista: Ingrediente[] = [];
+    const meter = (o: Objeto | null) => {
+      if (!o) return;
+      if (o.clase === 'ingrediente') lista.push(o);
+      else if (o.clase === 'plato') lista.push(...o.contenido);
+    };
+    meter(this.enMano);
+    for (const e of this.estaciones) meter(e.objeto);
+    return lista;
   }
 
   // ---------------------------------------------------------------------------
@@ -673,3 +897,5 @@ export class Restaurant {
     this.eventos.push(evento);
   }
 }
+
+export { ESTADOS_COCINADOS };

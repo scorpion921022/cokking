@@ -1,6 +1,7 @@
-import { nombreObjeto } from '../sim/items';
+import { NOMBRE_INGREDIENTE, nombreObjeto } from '../sim/items';
+import type { Partida, ResumenDia } from '../sim/Partida';
 import type { Restaurant } from '../sim/Restaurant';
-import type { Cliente, Receta, TipoIngrediente } from '../sim/types';
+import type { Cliente, Estacion, Receta, TipoIngrediente } from '../sim/types';
 import { barra, colorPaciencia } from './WorldOverlay';
 
 export const COLOR_INGREDIENTE: Record<TipoIngrediente, string> = {
@@ -8,56 +9,130 @@ export const COLOR_INGREDIENTE: Record<TipoIngrediente, string> = {
   tomate: '#e0402f',
   lechuga: '#6fbf4a',
   pan: '#e1a85a',
+  queso: '#f4c542',
+  papa: '#c9a26b',
+  platano: '#6f9e34',
+  pasta: '#e9cf86',
+  arroz: '#efe9d8',
+  frijoles: '#4b2620',
 };
 
-const NOMBRE_CORTO: Record<TipoIngrediente, string> = {
-  carne: 'Carne',
-  tomate: 'Tomate',
-  lechuga: 'Lechuga',
-  pan: 'Pan',
+const ESTADO_CORTO: Record<string, string> = {
+  cortado: 'cortado',
+  cocinado: 'a la plancha',
+  frito: 'frito',
+  hervido: 'hervido',
 };
 
-export function chipsReceta(receta: Receta): string {
+export function chipsReceta(receta: Receta, detalle = false): string {
   return receta.componentes
-    .map((c) => `<span class="chip"><b style="background:${COLOR_INGREDIENTE[c.tipo]}"></b>${NOMBRE_CORTO[c.tipo]}</span>`)
+    .map((c) => {
+      const extra = detalle && ESTADO_CORTO[c.estado] ? ` <small>${ESTADO_CORTO[c.estado]}</small>` : '';
+      return `<span class="chip"><b style="background:${COLOR_INGREDIENTE[c.tipo as TipoIngrediente]}"></b>${NOMBRE_INGREDIENTE[c.tipo as TipoIngrediente]}${extra}</span>`;
+    })
     .join('');
 }
 
 export type Aviso = 'urgente' | 'info' | 'logro';
 
+const NOMBRE_FASE = { preparacion: 'Preparación', servicio: 'Servicio', ultimos: 'Últimos clientes', cerrado: 'Cerrado' };
+
+export type AccionesHud = {
+  empezar: () => void;
+  continuar: () => void;
+  siguienteDia: () => void;
+  nuevaPartida: () => void;
+  abrir: () => void;
+  gestion: () => void;
+  elegir: (indice: number) => void;
+};
+
 export class Hud {
+  private readonly faseTexto = this.el('#hud-fase');
   private readonly reloj = this.el('#hud-reloj');
   private readonly relojBarra = this.el('#hud-reloj-barra');
   private readonly caja = this.el('#hud-caja');
   private readonly reputacion = this.el('#hud-reputacion');
+  private readonly botonAbrir = this.el('#boton-abrir') as HTMLButtonElement;
   private readonly tickets = this.el('#tickets');
   private readonly mano = this.el('#hud-mano');
   private readonly pista = this.el('#hud-pista');
+  private readonly selector = this.el('#selector');
   private readonly avisos = this.el('#avisos');
   private readonly inicio = this.el('#pantalla-inicio');
   private readonly resumen = this.el('#pantalla-resumen');
   private ticketsHtml = '';
+  private selectorHtml = '';
+  private cabecera = '';
 
-  constructor(onEmpezar: () => void, onReiniciar: () => void) {
-    this.el('#boton-empezar').addEventListener('click', onEmpezar);
-    this.el('#boton-reiniciar').addEventListener('click', onReiniciar);
+  constructor(acciones: AccionesHud) {
+    this.el('#boton-empezar').addEventListener('click', acciones.empezar);
+    this.el('#boton-continuar').addEventListener('click', acciones.continuar);
+    this.el('#boton-siguiente').addEventListener('click', acciones.siguienteDia);
+    this.el('#boton-nueva').addEventListener('click', acciones.nuevaPartida);
+    this.botonAbrir.addEventListener('click', acciones.abrir);
+    this.el('#boton-gestion').addEventListener('click', acciones.gestion);
+    this.selector.addEventListener('pointerdown', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-indice]');
+      if (!b) return;
+      e.preventDefault();
+      acciones.elegir(Number(b.dataset.indice));
+    });
   }
 
-  mostrarInicio(visible: boolean): void {
+  /** Pantalla de inicio: con partida guardada ofrece continuarla. */
+  mostrarInicio(visible: boolean, diaGuardado: number | null = null): void {
     this.inicio.hidden = !visible;
+    const continuar = this.el('#boton-continuar');
+    continuar.hidden = diaGuardado === null;
+    continuar.textContent = diaGuardado ? `Continuar · Día ${diaGuardado}` : 'Continuar';
+    this.el('#boton-empezar').textContent = diaGuardado ? 'Nueva partida' : 'Abrir el restaurante';
+    this.el('#boton-empezar').classList.toggle('boton-secundario', diaGuardado !== null);
   }
 
-  update(sim: Restaurant, pista: string): void {
-    const restante = Math.max(0, sim.duracion - sim.tiempo);
+  update(sim: Restaurant, partida: Partida, pista: string, objetivo: Estacion | null): void {
+    const restante = sim.restante;
+    const total =
+      sim.fase === 'preparacion'
+        ? sim.balance.jornada.segundosPreparacion
+        : sim.fase === 'ultimos'
+          ? sim.balance.jornada.segundosGraciaCierre
+          : sim.duracion;
     const m = Math.floor(restante / 60);
     const s = Math.floor(restante % 60);
     this.reloj.textContent = `${m}:${s.toString().padStart(2, '0')}`;
-    this.relojBarra.style.width = `${(restante / sim.duracion) * 100}%`;
-    this.relojBarra.style.background = restante < 30 ? '#e5493a' : '#f2c14e';
-    this.caja.textContent = `${sim.dinero} €`;
-    this.reputacion.innerHTML = sim.resenas.length ? estrellas(sim.reputacion) : '<small>Sin reseñas</small>';
+    this.relojBarra.style.width = `${(restante / total) * 100}%`;
+    this.relojBarra.style.background = sim.fase === 'preparacion' ? '#7fc4e8' : restante < 30 ? '#e5493a' : '#f2c14e';
+    const cabecera = `Día ${sim.ctx.dia} · ${NOMBRE_FASE[sim.fase]}`;
+    if (cabecera !== this.cabecera) {
+      this.cabecera = cabecera;
+      this.faseTexto.textContent = cabecera;
+    }
+    this.botonAbrir.hidden = sim.fase !== 'preparacion';
+    const caja = Math.round(partida.caja);
+    this.caja.textContent = `${caja} €`;
+    this.caja.classList.toggle('malo', caja < 0);
+    const rep = partida.reputacion;
+    this.reputacion.innerHTML = `${estrellas(rep)} <small>${rep.toFixed(1).replace('.', ',')}</small>`;
     this.mano.textContent = sim.enMano ? nombreObjeto(sim.enMano) : 'Manos libres';
     this.pista.innerHTML = pista;
+
+    // Selector del dispensador que el chef tiene delante.
+    let selector = '';
+    if (objetivo?.tipo === 'dispensador') {
+      selector = objetivo.ingredientes
+        .map((t, i) => {
+          const n = sim.ctx.inventario.cantidad(t);
+          return `<button type="button" data-indice="${i}" class="${i === objetivo.seleccion ? 'activo' : ''} ${n === 0 ? 'agotado' : ''}">
+            <kbd>${i + 1}</kbd><b style="background:${COLOR_INGREDIENTE[t]}"></b>${NOMBRE_INGREDIENTE[t]}<small>${n}</small></button>`;
+        })
+        .join('');
+    }
+    if (selector !== this.selectorHtml) {
+      this.selectorHtml = selector;
+      this.selector.innerHTML = selector;
+      this.selector.hidden = selector === '';
+    }
 
     const html = sim.clientes
       .filter((c) => c.mesaId && (c.fase === 'pidiendo' || c.fase === 'esperandoComida' || c.fase === 'comiendo' || c.fase === 'esperandoCuenta'))
@@ -71,10 +146,10 @@ export class Hud {
 
   private ticket(sim: Restaurant, c: Cliente): string {
     const mesa = sim.mesas.findIndex((m) => m.id === c.mesaId) + 1;
-    const receta = sim.receta(c.recetaId);
     const fraccion = c.paciencia / c.pacienciaMax;
     // Se redondea para no reescribir el DOM en cada fotograma.
     const paso = Math.round(fraccion * 40) / 40;
+    const tipo = c.tipo.id !== 'normal' ? ` · <em class="tipo-${c.tipo.id}">${c.tipo.id === 'prisa' ? 'Con prisa' : c.tipo.nombre}</em>` : '';
     let cuerpo: string;
     let estado: string;
     switch (c.fase) {
@@ -82,21 +157,25 @@ export class Hud {
         estado = 'Quiere pedir';
         cuerpo = '<span class="ticket-nota">Ve a la mesa y pulsa E</span>';
         break;
-      case 'esperandoComida':
-        estado = receta.nombre;
-        cuerpo = chipsReceta(receta);
+      case 'esperandoComida': {
+        const pendientes = sim.pendientes(c);
+        estado = pendientes.map((r) => sim.receta(r).nombre).join(' + ');
+        cuerpo = pendientes.map((r) => `<div class="ticket-plato">${chipsReceta(sim.receta(r))}</div>`).join('');
         break;
+      }
       case 'comiendo':
         estado = 'Comiendo';
-        cuerpo = `<span class="ticket-nota">${receta.nombre}</span>`;
+        cuerpo = `<span class="ticket-nota">${c.pedido.map((r) => sim.receta(r).nombre).join(' + ')}</span>`;
         break;
-      default:
+      default: {
         estado = 'Pide la cuenta';
-        cuerpo = `<span class="ticket-nota">Cobrar ${receta.precio} € + propina</span>`;
+        const base = c.pedido.reduce((s, r) => s + sim.precio(r), 0);
+        cuerpo = `<span class="ticket-nota">Cobrar ${Math.round(base * c.tipo.pago)} € + propina</span>`;
+      }
     }
     const pac = c.fase === 'comiendo' ? '' : barra(paso, colorPaciencia(paso), 168);
     return `<article class="ticket ticket-${c.fase}" data-mesa="${mesa}">
-      <header><span class="ticket-mesa">Mesa ${mesa}</span><strong>${estado}</strong></header>
+      <header><span class="ticket-mesa">Mesa ${mesa}${tipo}</span><strong>${estado}</strong></header>
       <div class="ticket-cuerpo">${cuerpo}</div>${pac}</article>`;
   }
 
@@ -110,26 +189,49 @@ export class Hud {
     window.setTimeout(() => el.remove(), 3100);
   }
 
-  mostrarResumen(sim: Restaurant): void {
-    const s = sim.stats;
-    const total = s.atendidos + s.perdidos;
-    const ultimas = sim.resenas
+  mostrarResumen(r: ResumenDia, partida: Partida, stats: Restaurant['stats']): void {
+    const e = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(2).replace('.', ',')} €`;
+    const total = r.atendidos + r.perdidos;
+    const ultimas = r.resenas
       .slice(-4)
       .reverse()
-      .map((r) => `<li>${estrellas(r.estrellas)} <span>“${r.motivo}”</span></li>`)
+      .map((x) => `<li>${estrellas(x.estrellas)} <span>“${x.motivo}”</span></li>`)
       .join('');
+    const flecha = r.reputacionDespues > r.reputacionAntes + 0.005 ? '▲' : r.reputacionDespues < r.reputacionAntes - 0.005 ? '▼' : '=';
+    this.el('#resumen-sobretitulo').textContent = r.quiebra ? 'Fin de la partida' : `Cierre del día ${r.dia}`;
+    this.el('#resumen-titulo').textContent = r.quiebra ? 'El restaurante ha quebrado' : r.beneficio >= 0 ? 'Día con beneficios' : 'Día en pérdidas';
     this.el('#resumen-cuerpo').innerHTML = `
-      <div class="resumen-grid">
-        <div><span>Clientes atendidos</span><strong>${s.atendidos}${total ? ` / ${total}` : ''}</strong></div>
-        <div><span>Clientes perdidos</span><strong class="${s.perdidos ? 'malo' : ''}">${s.perdidos}</strong></div>
-        <div><span>Ingresos</span><strong>${s.ingresos} €</strong></div>
-        <div><span>Propinas</span><strong>${s.propinas} €</strong></div>
-        <div><span>Platos quemados</span><strong class="${s.platosQuemados ? 'malo' : ''}">${s.platosQuemados}</strong></div>
-        <div><span>Incendios</span><strong class="${s.incendios ? 'malo' : ''}">${s.incendios}</strong></div>
+      ${r.quiebra ? `<p class="resumen-quiebra">${r.motivoQuiebra}. Has aguantado ${r.dia} día${r.dia > 1 ? 's' : ''}.</p>` : ''}
+      <div class="resumen-columnas">
+        <div class="resumen-grid">
+          <div><span>Clientes atendidos</span><strong>${r.atendidos}${total ? ` / ${total}` : ''}</strong></div>
+          <div><span>Clientes perdidos</span><strong class="${r.perdidos ? 'malo' : ''}">${r.perdidos}</strong></div>
+          <div><span>Platos quemados</span><strong class="${stats.platosQuemados ? 'malo' : ''}">${stats.platosQuemados}</strong></div>
+          <div><span>Incendios</span><strong class="${stats.incendios ? 'malo' : ''}">${stats.incendios}</strong></div>
+        </div>
+        <table class="cuentas">
+          <tr><td>Ventas</td><td>+${e(r.ventas)}</td></tr>
+          <tr><td>Propinas</td><td>+${e(r.propinas)}</td></tr>
+          <tr><td>Compras</td><td>−${e(r.compras)}</td></tr>
+          <tr><td>Alquiler</td><td>${r.alquiler ? `−${e(r.alquiler)}` : '<small>prepagado</small>'}</td></tr>
+          <tr><td>Luz y gas</td><td>−${e(r.electricidad)}</td></tr>
+          ${r.valorPerdido ? `<tr class="nota"><td>Desperdicio (${r.desperdicio + r.caducados} ud.)</td><td>${e(r.valorPerdido)}</td></tr>` : ''}
+          <tr class="total ${r.beneficio < 0 ? 'malo' : 'bueno'}"><td>Beneficio</td><td>${r.beneficio >= 0 ? '+' : '−'}${e(Math.abs(r.beneficio))}</td></tr>
+          <tr class="caja ${r.cajaFinal < 0 ? 'malo' : ''}"><td>Caja</td><td>${e(r.cajaFinal)}</td></tr>
+        </table>
       </div>
-      <p class="resumen-rep">Reputación del día: ${sim.resenas.length ? estrellas(sim.reputacion) + ` <b>${sim.reputacion.toFixed(1)}</b>` : 'sin reseñas'}</p>
-      ${ultimas ? `<h3>Últimas reseñas</h3><ul class="resenas">${ultimas}</ul>` : ''}`;
+      <p class="resumen-rep">Reputación: ${estrellas(r.reputacionDespues)} <b>${r.reputacionDespues.toFixed(1).replace('.', ',')}</b> <span class="flecha">${flecha}</span></p>
+      ${r.avisos.length ? `<ul class="resumen-avisos">${r.avisos.map((a) => `<li>${a}</li>`).join('')}</ul>` : ''}
+      ${ultimas ? `<h3>Reseñas de hoy</h3><ul class="resenas">${ultimas}</ul>` : ''}`;
+    const siguiente = this.el('#boton-siguiente');
+    siguiente.hidden = r.quiebra;
+    siguiente.textContent = `Preparar el día ${partida.dia}`;
+    this.el('#boton-nueva').hidden = !r.quiebra;
     this.resumen.hidden = false;
+  }
+
+  limpiarAvisos(): void {
+    this.avisos.replaceChildren();
   }
 
   ocultarResumen(): void {
@@ -144,6 +246,6 @@ export class Hud {
 }
 
 export function estrellas(valor: number): string {
-  const llenas = Math.round(valor);
+  const llenas = Math.max(0, Math.min(5, Math.round(valor)));
   return `<span class="estrellas" aria-label="${valor.toFixed(1)} estrellas">${'★'.repeat(llenas)}<i>${'★'.repeat(5 - llenas)}</i></span>`;
 }

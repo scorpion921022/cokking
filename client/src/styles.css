@@ -142,9 +142,8 @@ kbd {
 
 .ticket header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .ticket-mesa {
@@ -474,7 +473,7 @@ kbd {
 
 .recetas {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -731,6 +730,508 @@ kbd {
   }
 }
 
+/* ------------------------------------------------------------ Fase 1 */
+
+#boton-abrir {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--verde);
+  box-shadow: 0 3px 0 #3c9a4a;
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#boton-abrir[hidden] {
+  display: none;
+}
+
+.boton-gestion {
+  align-self: flex-start;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tinta);
+  box-shadow: var(--sombra);
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.boton-gestion kbd {
+  margin-left: 4px;
+}
+
+#hud-caja.malo {
+  color: var(--rojo);
+}
+
+.ticket-mesa em {
+  font-size: 0.66rem;
+  font-style: normal;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tipo-gourmet {
+  color: #8a5bb5;
+}
+
+.tipo-prisa {
+  color: #c44d58;
+}
+
+.tipo-pareja {
+  color: #2f9c9c;
+}
+
+.ticket-plato + .ticket-plato {
+  margin-top: 3px;
+}
+
+.burbuja .mas {
+  margin: 0 2px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* Selector de ingrediente del dispensador */
+#selector {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+#selector[hidden] {
+  display: none;
+}
+
+#selector button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--papel);
+  box-shadow: var(--sombra);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#selector button.activo {
+  border-color: var(--acento);
+}
+
+#selector button.agotado {
+  opacity: 0.55;
+}
+
+#selector button b {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+#selector button small {
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--crema);
+  font-size: 0.74rem;
+}
+
+#selector button.agotado small {
+  background: var(--rojo);
+  color: #fff;
+}
+
+/* Panel de gestión */
+.pantalla-panel {
+  background: rgba(28, 42, 51, 0.35);
+}
+
+.tarjeta.panel {
+  width: min(720px, 100%);
+  padding: 16px 18px 18px;
+}
+
+.panel-cabecera {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.panel-pestanas {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--crema);
+}
+
+.panel-pestanas button,
+.panel-cerrar {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.panel-pestanas button.activa {
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+#panel-caja {
+  margin-left: auto;
+  font-weight: 800;
+}
+
+.panel-cerrar {
+  background: var(--crema);
+}
+
+.panel-aviso {
+  margin: 0 0 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--crema);
+  color: #5b5145;
+  font-size: 0.85rem;
+}
+
+.panel-aviso.urgente {
+  background: #fde3dc;
+  color: #8f2b1d;
+}
+
+.tabla-mercado {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.tabla-mercado th {
+  padding: 4px 6px;
+  color: #7a6d5c;
+  font-size: 0.72rem;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.tabla-mercado td {
+  padding: 5px 6px;
+  border-top: 1px solid #efe4d0;
+}
+
+.tabla-mercado td.num {
+  font-weight: 800;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tabla-mercado tr.fuera-menu {
+  color: #8f8474;
+}
+
+.tabla-mercado tr.falta td:first-child em {
+  color: var(--rojo);
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.tabla-mercado .punto {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.tabla-mercado .sube,
+.tabla-mercado .baja {
+  margin-left: 3px;
+  font-size: 0.68rem;
+  font-style: normal;
+}
+
+.sube {
+  color: var(--rojo);
+}
+
+.baja {
+  color: #3c9a4a;
+}
+
+.tabla-mercado button,
+.plato-precio button,
+.lista-menu .alternar {
+  min-width: 44px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--acento);
+  box-shadow: 0 2px 0 #b44a26;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.tabla-mercado button:disabled,
+.plato-precio button:disabled,
+.lista-menu .alternar:disabled {
+  background: #cfc5b4;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.malo {
+  color: var(--rojo);
+}
+
+.bueno {
+  color: #2f8a3e;
+}
+
+.lista-menu {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lista-menu li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: #f3efe7;
+  opacity: 0.78;
+}
+
+.lista-menu li.en-menu {
+  background: var(--crema);
+  opacity: 1;
+}
+
+.lista-menu .alternar {
+  min-width: 34px;
+  background: #b9ad99;
+  box-shadow: none;
+}
+
+.lista-menu li.en-menu .alternar {
+  background: var(--verde);
+  box-shadow: 0 2px 0 #3c9a4a;
+}
+
+.plato-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.plato-info strong {
+  display: block;
+}
+
+.plato-info .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.chip small {
+  color: #7a6d5c;
+  font-weight: 600;
+}
+
+.plato-precio {
+  display: grid;
+  grid-template-columns: 34px 52px 34px;
+  align-items: center;
+  justify-items: center;
+  gap: 2px 4px;
+}
+
+.plato-precio button {
+  min-width: 34px;
+  padding: 4px 0;
+}
+
+.plato-precio strong {
+  grid-column: 2;
+  font-size: 1.05rem;
+}
+
+.plato-precio small {
+  grid-column: 1 / -1;
+  color: #7a6d5c;
+  font-size: 0.7rem;
+}
+
+.plato-precio small.caro {
+  color: var(--rojo);
+}
+
+.plato-precio small.barato {
+  color: #2f8a3e;
+}
+
+/* Inicio y cierre */
+.botones-inicio {
+  display: grid;
+  gap: 10px;
+}
+
+.botones-inicio [hidden] {
+  display: none;
+}
+
+.boton-secundario {
+  background: #6b7780;
+  box-shadow: 0 4px 0 #4b555c;
+}
+
+#pantalla-resumen .tarjeta {
+  width: min(640px, 100%);
+}
+
+#boton-siguiente[hidden],
+#boton-nueva[hidden] {
+  display: none;
+}
+
+.resumen-columnas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.resumen-columnas .resumen-grid {
+  grid-template-columns: 1fr 1fr;
+}
+
+.cuentas {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.cuentas td {
+  padding: 3px 4px;
+}
+
+.cuentas td:last-child {
+  font-weight: 700;
+  text-align: right;
+}
+
+.cuentas tr.nota td {
+  color: #8f8474;
+  font-size: 0.8rem;
+}
+
+.cuentas tr.total td {
+  padding-top: 6px;
+  border-top: 2px solid var(--tinta);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.cuentas tr.caja td {
+  font-weight: 800;
+}
+
+.resumen-quiebra {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fde3dc;
+  color: #8f2b1d;
+  font-weight: 700;
+}
+
+.resumen-avisos {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  color: #7a4a1d;
+  font-size: 0.84rem;
+}
+
+.resumen-rep .flecha {
+  font-size: 0.8rem;
+}
+
+#pantalla-resumen .boton-principal {
+  margin-top: 16px;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  #hud-izquierda {
+    flex-wrap: wrap;
+    max-width: calc(100vw - 160px);
+  }
+
+  .boton-gestion {
+    padding: 7px 9px;
+    font-size: 0.75rem;
+  }
+
+  .boton-gestion kbd {
+    display: none;
+  }
+
+  #hud-abajo {
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 150px);
+    flex-direction: column;
+  }
+
+  #selector button {
+    padding: 8px 9px;
+  }
+
+  .tabla-mercado th:nth-child(3),
+  .tabla-mercado td:nth-child(3),
+  .tabla-mercado th:nth-child(4),
+  .tabla-mercado td:nth-child(4) {
+    display: none;
+  }
+
+  .resumen-columnas,
+  .recetas {
+    grid-template-columns: 1fr;
+  }
+
+  .panel-cerrar kbd {
+    display: none;
+  }
+}
+
 @keyframes entrar {
   from {
     opacity: 0;
@@ -750,5 +1251,31 @@ kbd {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+#panel-caja {
+  white-space: nowrap;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  #avisos {
+    top: auto;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 250px);
+  }
+
+  .panel-pestanas button {
+    padding: 7px 9px;
+    font-size: 0.85rem;
+  }
+
+  .tarjeta.panel {
+    padding: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .controles {
+    display: none;
   }
 }

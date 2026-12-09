@@ -109,11 +109,33 @@ export class ChefView {
   }
 }
 
-type VistaCliente = { figura: Figura; fase: number };
+type VistaCliente = { figura: Figura; pareja: Figura | null; fase: number; previo: THREE.Vector2 };
+
+const PELOS = ['#2b1e16', '#8a5a2b', '#d9b36c', '#4a4a4a'];
+
+function hex(n: number): string {
+  return `#${n.toString(16).padStart(6, '0')}`;
+}
 
 export class CustomersView {
   readonly grupo = new THREE.Group();
   private readonly vistas = new Map<number, VistaCliente>();
+
+  private crearFigura(camisa: string, pelo: string, tipo: string): Figura {
+    const figura = new Figura(camisa, '#3b4a63', camisa);
+    figura.cabeza.add(malla(geo('pelo', () => new THREE.BoxGeometry(0.34, 0.1, 0.32)), mat(pelo), 0, 0.33, 0.01));
+    if (tipo === 'gourmet') {
+      // Sombrero de copa: el gourmet se reconoce de lejos.
+      figura.cabeza.add(malla(geo('ala-sombrero', () => new THREE.CylinderGeometry(0.26, 0.26, 0.03, 12)), mat('#1d1d22'), 0, 0.39, 0));
+      figura.cabeza.add(malla(geo('copa-sombrero', () => new THREE.CylinderGeometry(0.16, 0.17, 0.26, 12)), mat('#1d1d22'), 0, 0.53, 0));
+      figura.cabeza.add(malla(geo('cinta-sombrero', () => new THREE.CylinderGeometry(0.172, 0.172, 0.05, 12)), mat('#b8323a'), 0, 0.44, 0, false));
+    } else if (tipo === 'prisa') {
+      // Corbata y maletín del oficinista.
+      figura.cuerpo.add(malla(geo('corbata', () => new THREE.BoxGeometry(0.07, 0.3, 0.02)), mat('#c23b3b'), 0, 0.8, -0.15, false));
+      figura.brazoI.add(malla(geo('maletin', () => new THREE.BoxGeometry(0.08, 0.24, 0.32)), mat('#4b3424'), 0, -0.5, 0));
+    }
+    return figura;
+  }
 
   update(clientes: Cliente[], dt: number): void {
     const vivos = new Set<number>();
@@ -121,52 +143,78 @@ export class CustomersView {
       vivos.add(c.id);
       let v = this.vistas.get(c.id);
       if (!v) {
-        const color = `#${c.colorCamisa.toString(16).padStart(6, '0')}`;
-        const figura = new Figura(color, '#3b4a63', color);
-        // Pelo para variar siluetas.
-        figura.cabeza.add(malla(geo('pelo', () => new THREE.BoxGeometry(0.34, 0.1, 0.32)), mat(c.id % 3 === 0 ? '#2b1e16' : c.id % 3 === 1 ? '#8a5a2b' : '#d9b36c'), 0, 0.33, 0.01));
+        const figura = this.crearFigura(hex(c.colorCamisa), PELOS[c.id % PELOS.length], c.tipo.id);
         figura.raiz.position.set(c.x, 0, c.z);
         this.grupo.add(figura.raiz);
-        v = { figura, fase: c.id };
+        let pareja: Figura | null = null;
+        if (c.tipo.comensales > 1) {
+          pareja = this.crearFigura(hex(c.colorPareja), PELOS[(c.id + 2) % PELOS.length], 'pareja');
+          pareja.raiz.position.set(c.x + 0.45, 0, c.z + 0.35);
+          this.grupo.add(pareja.raiz);
+        }
+        v = { figura, pareja, fase: c.id, previo: new THREE.Vector2(c.x, c.z) };
         this.vistas.set(c.id, v);
       }
 
-      const r = v.figura.raiz;
-      const dx = c.x - r.position.x;
-      const dz = c.z - r.position.z;
-      const movimiento = Math.hypot(dx, dz);
-      r.position.x = c.x;
-      r.position.z = c.z;
-
+      const dx = c.x - v.previo.x;
+      const dz = c.z - v.previo.y;
+      v.previo.set(c.x, c.z);
+      const andando = Math.hypot(dx, dz) > 0.0005;
       const sentado = c.fase === 'pidiendo' || c.fase === 'esperandoComida' || c.fase === 'comiendo' || c.fase === 'esperandoCuenta';
-      if (movimiento > 0.0005) {
-        r.rotation.y = Math.atan2(-dx, -dz);
-        v.fase += dt * 9;
-        v.figura.andar(v.fase, 1);
-      } else if (sentado) {
-        r.rotation.y = 0; // mirando a la cocina (-z)
-        v.figura.andar(0, 0);
-        v.figura.piernaI.rotation.x = v.figura.piernaD.rotation.x = Math.PI / 2;
-        v.figura.cuerpo.position.y = -0.02;
-        if (c.fase === 'comiendo') {
-          v.figura.brazoD.rotation.x = 1.1 + Math.sin(v.fase) * 0.4;
-          v.fase += dt * 7;
-        } else if (c.fase === 'pidiendo' || c.fase === 'esperandoCuenta') {
-          v.figura.brazoD.rotation.x = 2.7; // levanta la mano para llamar
+      if (andando) v.fase += dt * 9;
+      if (c.fase === 'comiendo') v.fase += dt * 7;
+
+      const rumbo = Math.atan2(-dx, -dz);
+      this.posar(v.figura, c, c.x, c.z, andando, sentado, rumbo, 0, v.fase);
+      if (v.pareja) {
+        if (sentado) {
+          // Enfrente, en la silla norte, mirando al compañero.
+          this.posar(v.pareja, c, c.x, c.z - 1.5, false, true, 0, Math.PI, v.fase + 1.3);
+        } else {
+          // Camina a su lado, un poco por detrás.
+          const lado = new THREE.Vector2(-Math.cos(v.figura.raiz.rotation.y), Math.sin(v.figura.raiz.rotation.y)).multiplyScalar(0.45);
+          const atras = new THREE.Vector2(Math.sin(v.figura.raiz.rotation.y), Math.cos(v.figura.raiz.rotation.y)).multiplyScalar(0.3);
+          const destinoX = c.x + lado.x + atras.x;
+          const destinoZ = c.z + lado.y + atras.y;
+          const p = v.pareja.raiz.position;
+          const k = Math.min(1, dt * 8);
+          this.posar(v.pareja, c, p.x + (destinoX - p.x) * k, p.z + (destinoZ - p.z) * k, andando, false, rumbo, 0, v.fase + 0.8);
         }
-      } else {
-        v.figura.andar(0, 0);
-        r.rotation.y = Math.PI; // en la cola, mirando hacia dentro
       }
-      // El cliente enfadado sale encogido.
-      v.figura.cabeza.rotation.x = c.enfadado ? -0.35 : 0;
     }
     for (const [id, v] of this.vistas) {
       if (!vivos.has(id)) {
         this.grupo.remove(v.figura.raiz);
+        if (v.pareja) this.grupo.remove(v.pareja.raiz);
         this.vistas.delete(id);
       }
     }
+  }
+
+  private posar(f: Figura, c: Cliente, x: number, z: number, andando: boolean, sentado: boolean, rumbo: number, giroSentado: number, fase: number): void {
+    const r = f.raiz;
+    r.position.x = x;
+    r.position.z = z;
+    f.cuerpo.position.y = 0;
+    if (andando) {
+      r.rotation.y = rumbo;
+      f.andar(fase, 1);
+    } else if (sentado) {
+      r.rotation.y = giroSentado; // 0: mirando a la cocina (-z)
+      f.andar(0, 0);
+      f.piernaI.rotation.x = f.piernaD.rotation.x = Math.PI / 2;
+      f.cuerpo.position.y = -0.02;
+      if (c.fase === 'comiendo') {
+        f.brazoD.rotation.x = 1.1 + Math.sin(fase) * 0.4;
+      } else if ((c.fase === 'pidiendo' || c.fase === 'esperandoCuenta') && giroSentado === 0) {
+        f.brazoD.rotation.x = 2.7; // levanta la mano para llamar
+      }
+    } else {
+      f.andar(0, 0);
+      r.rotation.y = Math.PI; // en la cola, mirando hacia dentro
+    }
+    // El cliente enfadado sale encogido.
+    f.cabeza.rotation.x = c.enfadado ? -0.35 : 0;
   }
 
   posicionCabeza(id: number, destino: THREE.Vector3): THREE.Vector3 | null {

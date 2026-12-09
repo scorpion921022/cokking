@@ -8,15 +8,16 @@ import { Player } from '../entities/Player';
 import { ChefView, CustomersView } from '../render/Characters';
 import { KitchenView } from '../render/KitchenView';
 import { disposeGeometrias, disposeMateriales } from '../render/materials';
-import { nombreObjeto, esCortable } from '../sim/items';
-import { Restaurant } from '../sim/Restaurant';
-import type { Balance, EventoJuego, Layout } from '../sim/types';
+import { NOMBRE_INGREDIENTE, nombreObjeto, procesoDeCorte } from '../sim/items';
+import { CLAVE_GUARDADO, Partida } from '../sim/Partida';
+import type { Restaurant } from '../sim/Restaurant';
+import type { Balance, Estacion, EventoJuego, Layout, Proceso } from '../sim/types';
 import { AudioSystem } from '../systems/AudioSystem';
 import { CameraRig } from '../systems/CameraRig';
 import { DebugTools, type DebugTuning } from '../systems/DebugTools';
 import { Hud, chipsReceta, estrellas } from '../ui/Hud';
+import { PanelGestion } from '../ui/PanelGestion';
 import { WorldOverlay, barra, colorPaciencia } from '../ui/WorldOverlay';
-import { createSeededRandom } from '../utils/random';
 
 type Fase = 'inicio' | 'jugando' | 'resumen';
 
@@ -40,7 +41,12 @@ export class Game {
   private readonly debugTools: DebugTools;
 
   private semilla = 1;
+  private partida!: Partida;
   private sim!: Restaurant;
+  private readonly panel: PanelGestion;
+  private ultimoResumen: ReturnType<Partida['cerrarDia']> | null = null;
+  /** Las pruebas no deben tocar la partida guardada del jugador. */
+  private guardar = true;
   private cocina!: KitchenView;
   private jugador!: Player;
   private readonly chef = new ChefView();
@@ -76,9 +82,31 @@ export class Game {
       this.el('#boton-coger'),
       this.el('#boton-usar'),
     );
-    this.hud = new Hud(
-      () => this.empezar(),
-      () => this.reiniciar(true),
+    this.hud = new Hud({
+      empezar: () => this.empezar(true),
+      continuar: () => this.empezar(false),
+      siguienteDia: () => this.siguienteDia(),
+      nuevaPartida: () => {
+        this.borrarGuardado();
+        this.nuevaPartida();
+        this.montarDia(true);
+      },
+      abrir: () => this.sim.abrir(),
+      gestion: () => this.alternarPanel(),
+      elegir: (i) => this.input.pulsarNumero(i),
+    });
+    this.panel = new PanelGestion(
+      () => {
+        this.guardarPartida();
+      },
+      () => {
+        this.input.bloqueado = false;
+        this.canvas.focus();
+      },
+      (texto) => {
+        this.audio.tocar('error');
+        this.hud.avisar(texto, 'info');
+      },
     );
     this.overlay = new WorldOverlay(this.el('#overlay'));
     this.debugTools = new DebugTools(this.tuning, () => {
@@ -87,7 +115,9 @@ export class Game {
     });
 
     this.crearEscenaBase();
-    this.reiniciar(false);
+    this.nuevaPartida();
+    this.montarDia(false);
+    this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null);
     resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     this.instalarHooks();
     this.publicarDiagnostico();
@@ -113,22 +143,33 @@ export class Game {
 
   // ---------------------------------------------------------------------------
 
-  private empezar(): void {
+  /** Desde la pantalla de inicio: partida nueva o la guardada. */
+  private empezar(nueva: boolean): void {
     if (this.fase !== 'inicio') return;
-    this.fase = 'jugando';
-    this.hud.mostrarInicio(false);
+    if (nueva) {
+      this.borrarGuardado();
+      this.nuevaPartida();
+    } else {
+      const guardada = this.cargarGuardado();
+      if (guardada) this.partida = guardada;
+    }
     void this.audio.desbloquear();
-    this.audio.tocar('campana');
+    this.montarDia(true);
     this.canvas.focus();
   }
 
-  /** Monta una jornada nueva. `jugar` salta la pantalla de inicio. */
-  private reiniciar(jugar: boolean): void {
+  private nuevaPartida(): void {
+    this.partida = Partida.nueva(structuredClone(this.balance), this.layout, this.semilla);
+  }
+
+  /** Monta la jornada del día actual de la partida. `jugar` salta la pantalla de inicio. */
+  private montarDia(jugar: boolean): void {
+    if (this.partida.jornada) this.partida.jornada = null;
+    this.sim = this.partida.empezarDia();
     if (this.cocina) {
       this.mundo.remove(this.cocina.grupo);
       this.cocina.dispose();
     }
-    this.sim = new Restaurant(structuredClone(this.balance), this.layout, createSeededRandom(this.semilla));
     this.cocina = new KitchenView(this.layout, this.sim);
     this.mundo.add(this.cocina.grupo);
     this.jugador = new Player(this.cocina.obstaculos);
@@ -138,12 +179,90 @@ export class Game {
     this.clientesVista.update([], 0);
     this.overlay.clear();
     this.hud.ocultarResumen();
+    this.hud.limpiarAvisos();
+    this.panel.cerrar();
+    this.ultimoResumen = null;
     this.fase = jugar ? 'jugando' : 'inicio';
     this.hud.mostrarInicio(!jugar);
     this.sincronizarVistas(0);
     this.cameraRig.snap(this.jugador.posicion);
-    this.hud.update(this.sim, '');
-    if (jugar) this.audio.tocar('campana');
+    if (jugar) {
+      this.audio.tocar('campana');
+      this.avisosInicioDia();
+    }
+  }
+
+  private avisosInicioDia(): void {
+    const p = this.partida;
+    this.hud.avisar(`Día ${p.dia}: prepara la cocina y abre cuando quieras`, 'info');
+    const faltan = p.faltantes();
+    if (faltan.length) {
+      this.hud.avisar(`Falta ${faltan.map((t) => NOMBRE_INGREDIENTE[t].toLowerCase()).join(', ')} para el menú: ve al mercado (Tab)`, 'urgente');
+    }
+    if (p.dia === p.estado.alquilerPrepagadoHasta + 1) {
+      this.hud.avisar(`Desde hoy se paga alquiler: ${p.balance.gastos.alquilerDiario} € al cerrar`, 'urgente');
+    }
+  }
+
+  private siguienteDia(): void {
+    if (this.fase !== 'resumen' || this.partida.estado.quebrado) return;
+    this.montarDia(true);
+    this.canvas.focus();
+  }
+
+  private cerrarDia(): void {
+    this.fase = 'resumen';
+    this.panel.cerrar();
+    const stats = { ...this.sim.stats };
+    this.ultimoResumen = this.partida.cerrarDia();
+    if (this.ultimoResumen.quiebra) this.borrarGuardado();
+    else this.guardarPartida();
+    this.hud.mostrarResumen(this.ultimoResumen, this.partida, stats);
+    this.audio.tocar(this.ultimoResumen.quiebra ? 'enfado' : 'monedas');
+  }
+
+  private alternarPanel(): void {
+    if (this.fase !== 'jugando') return;
+    if (this.panel.abierto) {
+      this.panel.cerrar();
+      return;
+    }
+    this.input.soltarTodo();
+    this.input.bloqueado = true;
+    this.panel.abrir(this.partida);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Guardado (localStorage; se guarda al cerrar el día y al comprar o cambiar el menú)
+
+  private guardarPartida(): void {
+    if (!this.guardar || this.partida.estado.quebrado) return;
+    // A mitad de servicio no se guarda: al recargar se repetiría el día con lo ganado.
+    if (this.partida.jornada && this.partida.jornada.fase !== 'preparacion' && !this.partida.jornada.terminada) return;
+    try {
+      localStorage.setItem(CLAVE_GUARDADO, this.partida.serializar());
+    } catch {
+      // Sin almacenamiento (modo privado): se juega igual, sin guardar.
+    }
+  }
+
+  private cargarGuardado(): Partida | null {
+    if (!this.guardar) return null;
+    try {
+      const p = Partida.cargar(structuredClone(this.balance), this.layout, localStorage.getItem(CLAVE_GUARDADO));
+      return p && !p.estado.quebrado ? p : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private borrarGuardado(): void {
+    if (!this.guardar) return;
+    try {
+      localStorage.removeItem(CLAVE_GUARDADO);
+    } catch {
+      // Nada que borrar.
+    }
   }
 
   private crearEscenaBase(): void {
@@ -191,6 +310,9 @@ export class Game {
     const zoom = this.input.consumirZoom();
     if (zoom) this.cameraRig.zoom(zoom);
 
+    if (this.input.consumirPanel()) this.alternarPanel();
+    if (this.input.consumirEscape()) this.panel.cerrar();
+
     if (this.fase === 'jugando') {
       this.paso(dt);
     } else {
@@ -205,6 +327,9 @@ export class Game {
 
   /** Un paso de juego: entrada → simulación → eventos. */
   private paso(dt: number): void {
+    // En la preparación, gestionar no gasta tiempo; durante el servicio, sí.
+    const pausado = this.panel.abierto && this.sim.fase === 'preparacion';
+    if (pausado) return;
     this.input.leerMovimiento(this.mov);
     this.jugador.update(dt, this.mov, this.cameraRig.angulo, this.input.corriendo(), {
       velocidad: this.tuning.speed,
@@ -216,15 +341,16 @@ export class Game {
     if (this.input.consumirInteractuar() && this.objetivoId) {
       this.sim.interactuar(this.objetivoId);
     }
+    const numero = this.input.consumirNumero();
+    if (numero !== null && this.objetivoId && this.sim.estacion(this.objetivoId)?.tipo === 'dispensador') {
+      this.sim.tomarDe(this.objetivoId, numero);
+    }
     this.trabajando = this.input.usando() && this.objetivoId !== null && this.sim.usar(this.objetivoId, dt);
 
     this.sim.update(dt);
     for (const e of this.sim.sacarEventos()) this.alEvento(e);
 
-    if (this.sim.terminada && this.fase === 'jugando') {
-      this.fase = 'resumen';
-      this.hud.mostrarResumen(this.sim);
-    }
+    if (this.sim.terminada && this.fase === 'jugando') this.cerrarDia();
   }
 
   private alEvento(e: EventoJuego): void {
@@ -258,7 +384,7 @@ export class Game {
         break;
       case 'quemado':
         this.audio.tocar('quemado');
-        this.hud.avisar('¡Se está quemando la carne!', 'urgente');
+        this.hud.avisar('¡Se está quemando!', 'urgente');
         break;
       case 'fuego':
         this.audio.tocar('fuego');
@@ -272,7 +398,7 @@ export class Game {
         break;
       case 'pedidoTomado':
         this.audio.tocar('emplatar');
-        this.hud.avisar(`Pedido: ${this.sim.receta(e.recetaId).nombre}`, 'info');
+        this.hud.avisar(`Pedido: ${e.recetas.map((r) => this.sim.receta(r).nombre).join(' + ')}`, 'info');
         break;
       case 'servido':
         this.audio.tocar('servir');
@@ -297,6 +423,17 @@ export class Game {
         break;
       case 'finJornada':
         this.audio.tocar('campana');
+        break;
+      case 'abierto':
+        this.audio.tocar('campana');
+        this.hud.avisar('¡Abrimos! Llegan los primeros clientes', 'logro');
+        break;
+      case 'ultimosClientes':
+        this.audio.tocar('campana');
+        this.hud.avisar('Cerramos la puerta: atiende a los que quedan', 'urgente');
+        break;
+      case 'sinStock':
+        this.panel.refrescar();
         break;
     }
   }
@@ -338,25 +475,32 @@ export class Game {
     this.etiquetasEstaciones();
     this.etiquetasClientes();
     this.overlay.end();
-    this.hud.update(this.sim, this.fase === 'jugando' ? this.pista() : '');
+    const objetivo = this.fase === 'jugando' && this.objetivoId ? this.sim.estacion(this.objetivoId) ?? null : null;
+    this.hud.update(this.sim, this.partida, this.fase === 'jugando' ? this.pista() : '', objetivo);
+  }
+
+  /** Proceso automático que se está aplicando en una estación de cocción. */
+  private procesoEn(e: Estacion): Proceso | null {
+    const o = e.objeto;
+    if (o?.clase !== 'ingrediente') return null;
+    return this.sim.procesos.find((p) => !p.manual && p.estacion === e.tipo && p.tipo === o.tipo) ?? null;
   }
 
   private etiquetasEstaciones(): void {
-    const cfg = this.balance.estaciones;
     for (const e of this.sim.estaciones) {
       if (!this.cocina.anclaDe(e.id, this.tmp)) continue;
       const o = e.objeto;
+      const proceso = this.procesoEn(e);
       if (e.enLlamas) {
         this.overlay.poner(`e-${e.id}`, this.tmp.setY(this.tmp.y + 0.8), this.camera,
           `<span class="alerta">¡FUEGO!</span>${e.extincion > 0 ? barra(e.extincion, '#7fd3ff') : ''}`);
-      } else if (e.tipo === 'tabla' && esCortable(o) && o.corte > 0) {
+      } else if (e.tipo === 'tabla' && o?.clase === 'ingrediente' && o.corte > 0) {
         this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, barra(o.corte, '#7fd3ff'));
-      } else if (e.tipo === 'plancha' && o?.clase === 'ingrediente' && o.tipo === 'carne') {
-        const total = cfg.segundosCoccion;
-        if (o.estado === 'crudo') {
-          this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, barra(o.coccion / total, '#5cc96b'));
-        } else if (o.estado === 'cocinado') {
-          const riesgo = (o.coccion - total) / cfg.segundosHastaQuemar;
+      } else if (proceso && o?.clase === 'ingrediente') {
+        if (o.estado === proceso.de) {
+          this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, barra(o.coccion / proceso.segundos, '#5cc96b'));
+        } else if (o.estado === proceso.a) {
+          const riesgo = proceso.quemaTras ? (o.coccion - proceso.segundos) / proceso.quemaTras : 0;
           this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, `<span class="listo">✔</span>${riesgo > 0.4 ? barra(riesgo, '#f08a24') : ''}`, riesgo > 0.4 ? 'parpadeo' : '');
         } else {
           this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, '<span class="alerta">¡Quemado!</span>', 'parpadeo');
@@ -391,7 +535,10 @@ export class Game {
           html = `${anillo}<b class="icono-pedir">!</b><span>Quiere pedir</span>`;
           break;
         case 'esperandoComida':
-          html = `${anillo}<span class="chips">${chipsReceta(this.sim.receta(c.recetaId))}</span>`;
+          html = `${anillo}<span class="chips">${this.sim
+            .pendientes(c)
+            .map((r) => chipsReceta(this.sim.receta(r)))
+            .join('<i class="mas">+</i>')}</span>`;
           break;
         case 'esperandoCuenta':
           html = `${anillo}<b class="icono-cuenta">€</b><span>La cuenta</span>`;
@@ -420,11 +567,14 @@ export class Game {
   private nombreObjetivo(id: string): string {
     const e = this.sim.estacion(id);
     if (e) {
+      if (e.nombre) return e.nombre;
       const nombres: Record<string, string> = {
-        dispensador: e.ingrediente === 'pan' ? 'Despensa · pan' : `Nevera · ${e.ingrediente}`,
+        dispensador: 'Despensa',
         encimera: 'Encimera',
         tabla: 'Tabla de cortar',
         plancha: 'Plancha',
+        freidora: 'Freidora',
+        olla: 'Olla',
         fregadero: 'Fregadero',
         platos: 'Platos limpios',
         extintor: 'Extintor',
@@ -442,19 +592,31 @@ export class Game {
     const id = this.objetivoId;
     const mano = this.sim.enMano;
     const k = (t: string) => `<kbd>${t}</kbd>`;
-    if (!id) return mano ? `Llevas: ${nombreObjeto(mano)}` : `${k('WASD')} moverte · ${k('Shift')} correr · ${k('R')} girar cámara`;
+    if (!id) {
+      if (mano) return `Llevas: ${nombreObjeto(mano)}`;
+      if (this.sim.fase === 'preparacion') return `${k('Tab')} mercado y menú · prepara ingredientes y abre cuando quieras`;
+      return `${k('WASD')} moverte · ${k('Shift')} correr · ${k('R')} girar cámara`;
+    }
     const e = this.sim.estacion(id);
     if (e) {
       if (e.enLlamas) return mano?.clase === 'extintor' ? `Mantén ${k('Espacio')} para apagar` : 'Coge el extintor (pared izquierda)';
-      if (e.tipo === 'tabla' && esCortable(e.objeto) && !mano) return `Mantén ${k('Espacio')} para cortar`;
+      if (e.tipo === 'tabla' && procesoDeCorte(e.objeto, this.sim.procesos) && !mano) return `Mantén ${k('Espacio')} para cortar`;
       if (e.tipo === 'fregadero') {
         if (mano?.clase === 'plato' && mano.sucio) return `${k('E')} dejar plato sucio`;
         if (!mano && e.pila > 0) return `Mantén ${k('Espacio')} para fregar`;
       }
-      if (e.tipo === 'dispensador' && !mano) return `${k('E')} coger ${e.ingrediente}`;
+      if (e.tipo === 'dispensador') {
+        if (mano?.clase === 'ingrediente' && mano.estado === 'crudo' && e.ingredientes.includes(mano.tipo)) return `${k('E')} devolver a su sitio`;
+        if (!mano || mano.clase === 'plato') {
+          const sel = e.ingredientes[e.seleccion];
+          return `${k('E')} coger ${NOMBRE_INGREDIENTE[sel].toLowerCase()} · ${k('1')}–${k(String(e.ingredientes.length))} elegir`;
+        }
+      }
       if (e.tipo === 'platos' && !mano) return `${k('E')} coger plato limpio`;
       if (e.tipo === 'extintor' && !mano && e.tieneExtintor) return `${k('E')} coger extintor`;
-      if (e.tipo === 'plancha' && mano?.clase === 'ingrediente' && mano.tipo === 'carne') return `${k('E')} poner la carne en la plancha`;
+      if ((e.tipo === 'plancha' || e.tipo === 'freidora' || e.tipo === 'olla') && mano?.clase === 'ingrediente' && !e.objeto) {
+        return this.sim.aceptaCoccion(e.tipo, mano) ? `${k('E')} cocinar ${nombreObjeto(mano).toLowerCase()}` : '';
+      }
       if (e.tipo === 'basura' && mano) return `${k('E')} tirar`;
       if (e.objeto && !mano) return `${k('E')} coger ${nombreObjeto(e.objeto).toLowerCase()}`;
       if (mano && !e.objeto) return `${k('E')} dejar ${nombreObjeto(mano).toLowerCase()}`;
@@ -463,16 +625,18 @@ export class Game {
     }
     const mesa = this.sim.mesa(id)!;
     const c = this.sim.cliente(mesa.clienteId);
-    if (!c) return mesa.objeto && !mano ? `${k('E')} recoger plato sucio` : 'Mesa libre';
+    if (!c) return mesa.platos.length && !mano ? `${k('E')} recoger plato sucio` : 'Mesa libre';
     switch (c.fase) {
       case 'pidiendo':
         return `${k('E')} tomar el pedido`;
       case 'esperandoComida':
-        return mano?.clase === 'plato' ? `${k('E')} servir` : `Pidió ${this.sim.receta(c.recetaId).nombre.toLowerCase()}`;
+        return mano?.clase === 'plato'
+          ? `${k('E')} servir`
+          : `Esperan: ${this.sim.pendientes(c).map((r) => this.sim.receta(r).nombre.toLowerCase()).join(' y ')}`;
       case 'esperandoCuenta':
         return `${k('E')} cobrar`;
       default:
-        return 'Está comiendo';
+        return 'Están comiendo';
     }
   }
 
@@ -504,34 +668,62 @@ export class Game {
   }
 
   private instalarHooks(): void {
+    this.guardar = !new URLSearchParams(window.location.search).has('pruebas');
+    const ing = (tipo: string, estado: string, coccion = 0, corte = 0) =>
+      ({ clase: 'ingrediente', tipo, estado, corte, coccion }) as never;
     window.__THREE_GAME_TEST_HOOKS__ = {
       seed: (valor: number) => {
         this.semilla = valor;
-        this.reiniciar(this.fase !== 'inicio');
+        this.nuevaPartida();
+        this.montarDia(this.fase !== 'inicio');
       },
       setState: (nombre: string) => {
-        if (!['inicio', 'active-play', 'servicio', 'complete'].includes(nombre)) throw new Error(`Estado de prueba desconocido: ${nombre}`);
-        this.reiniciar(nombre !== 'inicio');
+        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'complete'].includes(nombre)) {
+          throw new Error(`Estado de prueba desconocido: ${nombre}`);
+        }
+        this.guardar = false;
+        this.nuevaPartida();
+        this.montarDia(nombre !== 'inicio');
+        if (nombre === 'inicio') this.hud.mostrarInicio(true, null);
+        if (nombre === 'active-play' || nombre === 'servicio' || nombre === 'complete') this.sim.abrir();
+        if (nombre === 'gestion') this.alternarPanel();
+        if (nombre === 'menu') {
+          this.alternarPanel();
+          this.panel.abrir(this.partida, 'menu');
+        }
         if (nombre === 'servicio') {
-          // Escena de servicio representativa: clientes en varias fases.
-          const a = this.sim.crearCliente('hamburguesa');
-          const b = this.sim.crearCliente('ensalada');
-          this.sim.crearCliente('ensalada');
+          // Escena de servicio representativa: una pareja, un gourmet y la cocina en marcha.
+          this.partida.estado.menu.push({ recetaId: 'papasFritas', factor: 1 }, { recetaId: 'espaguetis', factor: 1 });
+          (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
+          const a = this.sim.crearCliente(['hamburguesa', 'papasFritas'], 'pareja');
+          const b = this.sim.crearCliente(['espaguetis'], 'gourmet');
+          this.sim.crearCliente(['ensalada'], 'prisa');
           for (let i = 0; i < 80; i += 1) this.sim.update(0.1);
           this.sim.interactuar(a.mesaId!);
           this.sim.interactuar(b.mesaId!);
-          this.sim.estacion('tabla-1')!.objeto = { clase: 'ingrediente', tipo: 'lechuga', estado: 'crudo', corte: 0.5, coccion: 0 };
-          this.sim.estacion('plancha-1')!.objeto = { clase: 'ingrediente', tipo: 'carne', estado: 'crudo', corte: 0, coccion: 4 };
-          this.sim.estacion('pase-1')!.objeto = { clase: 'plato', sucio: false, contenido: [{ clase: 'ingrediente', tipo: 'pan', estado: 'crudo', corte: 0, coccion: 0 }] };
-          this.sim.enMano = { clase: 'ingrediente', tipo: 'tomate', estado: 'cortado', corte: 1, coccion: 0 };
+          this.sim.estacion('tabla-1')!.objeto = ing('lechuga', 'crudo', 0, 0.5);
+          this.sim.estacion('plancha')!.objeto = ing('carne', 'crudo', 4);
+          this.sim.estacion('freidora')!.objeto = ing('papa', 'frito', 7.5);
+          this.sim.estacion('olla')!.objeto = ing('pasta', 'crudo', 5);
+          this.sim.estacion('pase-1')!.objeto = { clase: 'plato', sucio: false, contenido: [ing('pan', 'crudo')] };
+          this.sim.estacion('encimera-4')!.objeto = ing('queso', 'crudo');
+          this.sim.enMano = ing('tomate', 'cortado', 0, 0);
           this.jugador.colocar(-1.2, -2.6, 0.4);
           this.sim.sacarEventos();
         }
         if (nombre === 'complete') {
-          this.sim.tiempo = this.sim.duracion;
-          this.sim.update(0);
-          this.fase = 'resumen';
-          this.hud.mostrarResumen(this.sim);
+          (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
+          // Un cliente bien servido y otro que se cansa de esperar.
+          const c = this.sim.crearCliente(['ensalada'], 'normal');
+          const d = this.sim.crearCliente(['hamburguesa'], 'normal');
+          for (let i = 0; i < 80; i += 1) this.sim.update(0.1);
+          this.sim.interactuar(c.mesaId!);
+          this.sim.interactuar(d.mesaId!);
+          this.sim.enMano = { clase: 'plato', sucio: false, contenido: [ing('lechuga', 'cortado'), ing('tomate', 'cortado')] };
+          this.sim.interactuar(c.mesaId!);
+          for (let i = 0; i < 70; i += 1) this.sim.update(0.1);
+          this.sim.interactuar(c.mesaId!);
+          this.terminarDia();
         }
         this.sincronizarVistas(0);
         this.cameraRig.snap(this.jugador.posicion);
@@ -550,8 +742,8 @@ export class Game {
       },
       hideDebugUi: (oculto: boolean) => this.debugTools.setHidden(oculto),
       teleportFrente: (id: string) => this.teleportFrente(id),
-      crearCliente: (recetaId: string) => {
-        const c = this.sim.crearCliente(recetaId);
+      crearCliente: (recetas: string | string[], tipo?: string) => {
+        const c = this.sim.crearCliente(Array.isArray(recetas) ? recetas : [recetas], tipo ?? 'normal');
         return { id: c.id, mesaId: c.mesaId };
       },
       avanzar: (segundos: number) => {
@@ -562,7 +754,17 @@ export class Game {
         // Retrasa el siguiente cliente automático para pruebas deterministas.
         (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
       },
+      terminarDia: () => this.terminarDia(),
     };
+  }
+
+  /** Solo pruebas: lleva la jornada hasta el cierre. */
+  private terminarDia(): void {
+    if (this.sim.fase === 'preparacion') this.sim.abrir();
+    this.sim.tiempo = this.sim.duracion;
+    for (let i = 0; i < 600 && !this.sim.terminada; i += 1) this.sim.update(0.1);
+    for (const e of this.sim.sacarEventos()) this.alEvento(e);
+    if (this.fase === 'jugando') this.cerrarDia();
   }
 
   private publicarDiagnostico(): void {
@@ -571,7 +773,7 @@ export class Game {
     window.__THREE_GAME_DIAGNOSTICS__ = {
       frame: this.frame,
       elapsed: this.sim.tiempo,
-      score: this.sim.dinero,
+      score: this.partida.caja,
       targetScore: 0,
       complete: this.sim.terminada,
       player: { position: { x: p.x, y: p.y, z: p.z }, speed: this.jugador.velocidad.length() },
@@ -592,8 +794,19 @@ export class Game {
         fase: this.fase,
         objetivo: this.objetivoId,
         enMano: this.sim.enMano ? nombreObjeto(this.sim.enMano) : null,
-        dinero: this.sim.dinero,
-        clientes: this.sim.clientes.map((c) => ({ id: c.id, fase: c.fase, mesa: c.mesaId, receta: c.recetaId })),
+        dinero: this.partida.caja,
+        dia: this.partida.dia,
+        jornada: this.sim.fase,
+        reputacion: this.partida.reputacion,
+        panel: this.panel.abierto ? this.panel.pestanaActual : null,
+        stock: Object.fromEntries(
+          this.partida.estado.inventario.reduce((m, l) => m.set(l.tipo, (m.get(l.tipo) ?? 0) + l.cantidad), new Map<string, number>()),
+        ),
+        menu: this.partida.estado.menu.map((m) => ({ recetaId: m.recetaId, precio: this.partida.precioMenu(m.recetaId) })),
+        resumen: this.ultimoResumen
+          ? { dia: this.ultimoResumen.dia, beneficio: this.ultimoResumen.beneficio, cajaFinal: this.ultimoResumen.cajaFinal, quiebra: this.ultimoResumen.quiebra }
+          : null,
+        clientes: this.sim.clientes.map((c) => ({ id: c.id, fase: c.fase, mesa: c.mesaId, tipo: c.tipo.id, pedido: [...c.pedido] })),
         stats: { ...this.sim.stats },
         resenas: this.sim.resenas.map((r) => r.estrellas),
         estaciones: Object.fromEntries(this.sim.estaciones.map((e) => [e.id, e.objeto ? nombreObjeto(e.objeto) : null])),

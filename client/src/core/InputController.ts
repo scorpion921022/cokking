@@ -16,11 +16,23 @@ export class InputController {
   private girarPendiente = 0;
   private zoomPendiente = 0;
   private usarTactil = false;
+  private numeroPendiente: number | null = null;
+  private panelPendiente = false;
+  private escapePendiente = false;
+  /** Con un panel abierto el teclado no mueve al chef. */
+  bloqueado = false;
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter')) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     if (!e.repeat) {
+      if (e.code === 'Tab') this.panelPendiente = true;
+      if (e.code === 'Escape') this.escapePendiente = true;
+    }
+    if (this.bloqueado) return;
+    if (!e.repeat) {
+      const digito = /^Digit([1-4])$/.exec(e.code);
+      if (digito) this.numeroPendiente = Number(digito[1]) - 1;
       if (e.code === 'KeyE') this.interactuarPendiente = true;
       if (e.code === 'KeyR') this.girarPendiente += 1;
     }
@@ -113,6 +125,38 @@ export class InputController {
     destino.copy(this.vector).add(this.puntero);
     if (destino.lengthSq() > 1) destino.normalize();
     return destino;
+  }
+
+  /** Tecla numérica 1–4 pulsada (índice 0–3), para elegir en un dispensador. */
+  consumirNumero(): number | null {
+    const v = this.numeroPendiente;
+    this.numeroPendiente = null;
+    return v;
+  }
+
+  /** Para botones de la interfaz que eligen ingrediente. */
+  pulsarNumero(i: number): void {
+    this.numeroPendiente = i;
+  }
+
+  consumirPanel(): boolean {
+    const v = this.panelPendiente;
+    this.panelPendiente = false;
+    return v;
+  }
+
+  consumirEscape(): boolean {
+    const v = this.escapePendiente;
+    this.escapePendiente = false;
+    return v;
+  }
+
+  /** Suelta todo al abrir un panel para que el chef no siga andando. */
+  soltarTodo(): void {
+    this.teclas.clear();
+    this.interactuarPendiente = false;
+    this.numeroPendiente = null;
+    this.usarTactil = false;
   }
 
   corriendo(): boolean {

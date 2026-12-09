@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Ingrediente, Objeto } from '../sim/types';
+import type { Ingrediente, Objeto, TipoIngrediente } from '../sim/types';
 import { PALETA, geo, malla, mat } from './materials';
 
 /** Clave que cambia cuando cambia el aspecto visible del objeto. */
@@ -14,6 +14,15 @@ function firmaIngrediente(i: Ingrediente): string {
   return `${i.tipo}:${i.estado}`;
 }
 
+export function muestraIngrediente(tipo: TipoIngrediente): Ingrediente {
+  return { clase: 'ingrediente', tipo, estado: 'crudo', corte: 0, coccion: 0 };
+}
+
+/** Orden de apilado en un bocadillo o hamburguesa (de abajo arriba). */
+const ORDEN_PILA: TipoIngrediente[] = ['pan', 'carne', 'queso', 'lechuga', 'tomate'];
+/** Bases que van en el centro del plato y llevan lo demás encima. */
+const BASES: TipoIngrediente[] = ['pasta', 'arroz'];
+
 /** Construye un modelo low-poly para el objeto. El origen queda en su base. */
 export function crearMallaObjeto(o: Objeto): THREE.Group {
   const g = new THREE.Group();
@@ -26,54 +35,72 @@ export function crearMallaObjeto(o: Objeto): THREE.Group {
     return g;
   }
   if (o.clase === 'plato') {
-    const plato = malla(
-      geo('plato', () => new THREE.CylinderGeometry(0.3, 0.24, 0.05, 16)),
-      mat(o.sucio ? PALETA.platoSucio : PALETA.plato, { rugosidad: 0.35 }),
-      0,
-      0.025,
-      0,
+    g.add(
+      malla(
+        geo('plato', () => new THREE.CylinderGeometry(0.3, 0.24, 0.05, 16)),
+        mat(o.sucio ? PALETA.platoSucio : PALETA.plato, { rugosidad: 0.35 }),
+        0,
+        0.025,
+        0,
+      ),
     );
-    g.add(plato);
     if (o.sucio) {
-      const mancha = malla(geo('mancha', () => new THREE.CylinderGeometry(0.12, 0.12, 0.01, 7)), mat('#8c6a3e'), 0.05, 0.055, 0.03, false);
-      g.add(mancha);
+      g.add(malla(geo('mancha', () => new THREE.CylinderGeometry(0.12, 0.12, 0.01, 7)), mat('#8c6a3e'), 0.05, 0.055, 0.03, false));
     }
-    // Montaje: pan abajo, carne encima, verdura arriba; o reparto en ensalada.
-    const orden = ['pan', 'carne', 'lechuga', 'tomate'];
-    const contenido = [...o.contenido].sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo));
-    const esHamburguesa = contenido.some((c) => c.tipo === 'pan');
-    let altura = 0.05;
-    contenido.forEach((ing, i) => {
-      const pieza = crearMallaIngrediente(ing, true);
-      if (esHamburguesa) {
-        pieza.position.y = altura;
-        altura += ing.tipo === 'pan' ? 0.07 : ing.tipo === 'carne' ? 0.07 : 0.04;
-      } else {
-        const angulo = (i / Math.max(1, contenido.length)) * Math.PI * 2;
-        pieza.position.set(Math.cos(angulo) * 0.09, 0.05, Math.sin(angulo) * 0.09);
-      }
-      g.add(pieza);
-    });
-    if (esHamburguesa) {
-      // Tapa del pan.
-      const tapa = malla(geo('pan-tapa', () => new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)), mat(PALETA.pan), 0, altura, 0);
-      tapa.scale.y = 0.65;
-      g.add(tapa);
-    }
+    montarPlato(g, o.contenido);
     return g;
   }
   g.add(crearMallaIngrediente(o, false));
   return g;
 }
 
+function montarPlato(g: THREE.Group, contenido: Ingrediente[]): void {
+  const pila = contenido.some((c) => c.tipo === 'pan');
+  if (pila) {
+    // Bocadillo / hamburguesa: todo apilado y tapa de pan encima.
+    const orden = [...contenido].sort((a, b) => ORDEN_PILA.indexOf(a.tipo) - ORDEN_PILA.indexOf(b.tipo));
+    let altura = 0.05;
+    for (const ing of orden) {
+      const pieza = crearMallaIngrediente(ing, true);
+      pieza.position.y = altura;
+      altura += ing.tipo === 'pan' || ing.tipo === 'carne' ? 0.07 : 0.035;
+      g.add(pieza);
+    }
+    const tapa = malla(geo('pan-tapa', () => new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)), mat(PALETA.pan), 0, altura, 0);
+    tapa.scale.y = 0.65;
+    g.add(tapa);
+    return;
+  }
+  const base = contenido.filter((c) => BASES.includes(c.tipo));
+  const resto = contenido.filter((c) => !BASES.includes(c.tipo));
+  for (const ing of base) {
+    const pieza = crearMallaIngrediente(ing, true);
+    pieza.position.y = 0.05;
+    g.add(pieza);
+  }
+  resto.forEach((ing, i) => {
+    const pieza = crearMallaIngrediente(ing, true);
+    if (base.length) {
+      // Encima de la base (salsa de tomate, frijoles…).
+      pieza.position.set((i - (resto.length - 1) / 2) * 0.12, 0.12, 0);
+      pieza.scale.setScalar(0.8);
+    } else if (resto.length === 1) {
+      pieza.position.y = 0.05;
+    } else {
+      const angulo = (i / resto.length) * Math.PI * 2;
+      pieza.position.set(Math.cos(angulo) * 0.09, 0.05, Math.sin(angulo) * 0.09);
+    }
+    g.add(pieza);
+  });
+}
+
 function crearMallaIngrediente(i: Ingrediente, enPlato: boolean): THREE.Group {
   const g = new THREE.Group();
+  const quemado = i.estado === 'quemado';
   switch (i.tipo) {
     case 'carne': {
-      const color =
-        i.estado === 'quemado' ? PALETA.carneQuemada : i.estado === 'cocinado' ? PALETA.carneCocinada : PALETA.carneCruda;
-      const filete = malla(geo('carne', () => new THREE.CylinderGeometry(0.16, 0.17, 0.07, 9)), mat(color), 0, 0.035, 0);
-      g.add(filete);
+      const color = quemado ? PALETA.carneQuemada : i.estado === 'cocinado' ? PALETA.carneCocinada : PALETA.carneCruda;
+      g.add(malla(geo('carne', () => new THREE.CylinderGeometry(0.16, 0.17, 0.07, 9)), mat(color), 0, 0.035, 0));
       if (i.estado === 'cocinado') {
         // Marcas de plancha para distinguirlo a distancia.
         for (const dx of [-0.06, 0.02, 0.1]) {
@@ -118,8 +145,7 @@ function crearMallaIngrediente(i: Ingrediente, enPlato: boolean): THREE.Group {
       }
       break;
     case 'pan': {
-      const base = malla(geo('pan-base', () => new THREE.CylinderGeometry(0.17, 0.16, 0.06, 10)), mat(PALETA.pan), 0, 0.03, 0);
-      g.add(base);
+      g.add(malla(geo('pan-base', () => new THREE.CylinderGeometry(0.17, 0.16, 0.06, 10)), mat(PALETA.pan), 0, 0.03, 0));
       if (!enPlato) {
         const tapa = malla(geo('pan-tapa', () => new THREE.SphereGeometry(0.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)), mat(PALETA.pan), 0, 0.06, 0);
         tapa.scale.y = 0.65;
@@ -128,6 +154,110 @@ function crearMallaIngrediente(i: Ingrediente, enPlato: boolean): THREE.Group {
       }
       break;
     }
+    case 'queso':
+      if (i.estado === 'cortado') {
+        // Lonchas cuadradas: se leen distinto de la cuña entera.
+        for (let k = 0; k < 2; k += 1) {
+          const loncha = malla(geo('loncha', () => new THREE.BoxGeometry(0.24, 0.02, 0.24)), mat(PALETA.quesoCorte), k * 0.03, 0.012 + k * 0.022, k * 0.03, false);
+          loncha.rotation.y = k * 0.4;
+          g.add(loncha);
+        }
+      } else {
+        const cuna = malla(geo('cuna-queso', () => new THREE.CylinderGeometry(0.2, 0.2, 0.14, 3)), mat(PALETA.queso), 0, 0.07, 0);
+        cuna.rotation.y = 0.3;
+        g.add(cuna);
+        for (const [x, z] of [[0.03, 0.04], [-0.06, -0.02]]) {
+          g.add(malla(geo('agujero', () => new THREE.CylinderGeometry(0.025, 0.025, 0.01, 6)), mat('#d9a520'), x, 0.142, z, false));
+        }
+      }
+      break;
+    case 'papa':
+      if (i.estado === 'crudo') {
+        const papa = malla(geo('papa', () => new THREE.IcosahedronGeometry(0.13, 0)), mat(PALETA.papa), 0, 0.1, 0);
+        papa.scale.set(1.25, 0.8, 0.95);
+        g.add(papa);
+      } else {
+        palitos(g, quemado ? PALETA.quemado : i.estado === 'frito' ? PALETA.papaFrita : PALETA.papaCruda);
+      }
+      break;
+    case 'platano':
+      if (i.estado === 'crudo') {
+        // Plátano macho verde: tres tramos que forman la curva.
+        for (let k = -1; k <= 1; k += 1) {
+          const tramo = malla(geo('platano', () => new THREE.CylinderGeometry(0.055, 0.06, 0.18, 6)), mat(PALETA.platano), k * 0.15, 0.07 + Math.abs(k) * 0.035, 0);
+          tramo.rotation.z = Math.PI / 2 + k * 0.45;
+          g.add(tramo);
+        }
+      } else {
+        const color = quemado ? PALETA.quemado : i.estado === 'frito' ? PALETA.toston : PALETA.platanoPulpa;
+        const alto = i.estado === 'frito' || quemado ? 0.025 : 0.05;
+        for (let k = 0; k < 4; k += 1) {
+          const a = (k / 4) * Math.PI * 2 + 0.3;
+          const disco = malla(geo(`disco-platano-${alto}`, () => new THREE.CylinderGeometry(0.075, 0.075, alto, 8)), mat(color), Math.cos(a) * 0.08, alto / 2 + (k % 2) * 0.01, Math.sin(a) * 0.08, false);
+          g.add(disco);
+        }
+      }
+      break;
+    case 'pasta':
+      if (i.estado === 'crudo') {
+        // Manojo de espaguetis secos atado.
+        const manojo = malla(geo('pasta-seca', () => new THREE.CylinderGeometry(0.05, 0.05, 0.42, 7)), mat(PALETA.pasta), 0, 0.06, 0);
+        manojo.rotation.z = Math.PI / 2;
+        g.add(manojo);
+        const cinta = malla(geo('cinta', () => new THREE.CylinderGeometry(0.056, 0.056, 0.05, 7)), mat('#3f6fb0'), 0, 0.06, 0, false);
+        cinta.rotation.z = Math.PI / 2;
+        g.add(cinta);
+      } else {
+        montoncito(g, quemado ? PALETA.quemado : PALETA.pastaCocida, 'nido', 0.17);
+        if (!quemado) {
+          for (let k = 0; k < 3; k += 1) {
+            const fideo = malla(geo('fideo', () => new THREE.TorusGeometry(0.08, 0.012, 4, 12)), mat(PALETA.pasta), (k - 1) * 0.05, 0.08, (k % 2) * 0.04 - 0.02, false);
+            fideo.rotation.x = Math.PI / 2;
+            g.add(fideo);
+          }
+        }
+      }
+      break;
+    case 'arroz':
+      if (i.estado === 'crudo') saco(g, PALETA.arroz);
+      else montoncito(g, quemado ? PALETA.quemado : PALETA.arroz, 'arroz', 0.16);
+      break;
+    case 'frijoles':
+      if (i.estado === 'crudo') saco(g, PALETA.frijol);
+      else {
+        montoncito(g, quemado ? PALETA.quemado : PALETA.frijol, 'frijoles', 0.12);
+        for (let k = 0; k < 3; k += 1) {
+          g.add(malla(geo('frijol', () => new THREE.IcosahedronGeometry(0.025, 0)), mat('#6b3a2e'), (k - 1) * 0.05, 0.085, (k % 2) * 0.04, false));
+        }
+      }
+      break;
   }
   return g;
+}
+
+function palitos(g: THREE.Group, color: string): void {
+  const disposicion = [
+    [-0.06, 0.02, 0.2],
+    [0.0, 0.02, -0.25],
+    [0.06, 0.02, 0.4],
+    [-0.03, 0.05, -0.6],
+    [0.03, 0.05, 0.9],
+  ];
+  for (const [x, y, r] of disposicion) {
+    const palo = malla(geo('palito', () => new THREE.BoxGeometry(0.04, 0.04, 0.24)), mat(color), x, y, 0, false);
+    palo.rotation.y = r;
+    g.add(palo);
+  }
+}
+
+function montoncito(g: THREE.Group, color: string, clave: string, radio: number): void {
+  const m = malla(geo(`monton-${clave}`, () => new THREE.SphereGeometry(radio, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2)), mat(color), 0, 0, 0);
+  m.scale.y = 0.55;
+  g.add(m);
+}
+
+function saco(g: THREE.Group, contenido: string): void {
+  g.add(malla(geo('saco', () => new THREE.CylinderGeometry(0.11, 0.14, 0.24, 8)), mat(PALETA.saco), 0, 0.12, 0));
+  g.add(malla(geo('saco-boca', () => new THREE.CylinderGeometry(0.1, 0.1, 0.03, 8)), mat(contenido), 0, 0.25, 0, false));
+  g.add(malla(geo('saco-cuerda', () => new THREE.TorusGeometry(0.105, 0.012, 4, 10)), mat(PALETA.sacoCuerda), 0, 0.21, 0, false).rotateX(Math.PI / 2));
 }

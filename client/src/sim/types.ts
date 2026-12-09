@@ -1,17 +1,43 @@
 // Tipos de la simulación. Este módulo no depende de Three.js para que el
 // servidor autoritativo (fase 3) pueda reutilizar las mismas reglas.
 
-export type TipoIngrediente = 'carne' | 'tomate' | 'lechuga' | 'pan';
-export type EstadoIngrediente = 'crudo' | 'cortado' | 'cocinado' | 'quemado';
+export type TipoIngrediente =
+  | 'carne'
+  | 'tomate'
+  | 'lechuga'
+  | 'pan'
+  | 'queso'
+  | 'papa'
+  | 'platano'
+  | 'pasta'
+  | 'arroz'
+  | 'frijoles';
+
+export type EstadoIngrediente = 'crudo' | 'cortado' | 'cocinado' | 'frito' | 'hervido' | 'quemado';
+
+export const TIPOS_INGREDIENTE: TipoIngrediente[] = [
+  'carne',
+  'tomate',
+  'lechuga',
+  'pan',
+  'queso',
+  'papa',
+  'platano',
+  'pasta',
+  'arroz',
+  'frijoles',
+];
 
 export type Ingrediente = {
   clase: 'ingrediente';
   tipo: TipoIngrediente;
   estado: EstadoIngrediente;
-  /** 0..1 progreso de corte (solo tomate/lechuga). */
+  /** 0..1 progreso de corte. */
   corte: number;
-  /** Segundos acumulados en la plancha (solo carne). */
+  /** Segundos acumulados en la estación de cocción actual. */
   coccion: number;
+  /** Último día en que se puede usar (para devolverlo al stock). */
+  caduca?: number;
 };
 
 export type Plato = {
@@ -29,24 +55,32 @@ export type TipoEstacion =
   | 'encimera'
   | 'tabla'
   | 'plancha'
+  | 'freidora'
+  | 'olla'
   | 'fregadero'
   | 'platos'
   | 'extintor'
   | 'pase'
   | 'basura';
 
+export const ESTACIONES_COCCION: TipoEstacion[] = ['plancha', 'freidora', 'olla'];
+
 export type Estacion = {
   id: string;
   tipo: TipoEstacion;
+  nombre?: string;
   x: number;
   z: number;
-  ingrediente?: TipoIngrediente;
+  /** Dispensador: ingredientes que ofrece. */
+  ingredientes: TipoIngrediente[];
+  /** Dispensador: último ingrediente elegido (lo repite la tecla E). */
+  seleccion: number;
   objeto: Objeto | null;
   /** Platos apilados (fregadero: sucios, platos: limpios). */
   pila: number;
   /** 0..1 progreso de la acción "usar" (fregar). */
   progreso: number;
-  /** Plancha: segundos con la carne quemada; incendio cuando supera el límite. */
+  /** Estación de cocción: segundos con la comida quemada; incendio cuando supera el límite. */
   segundosQuemado: number;
   enLlamas: boolean;
   /** 0..1 cuánto se ha apagado el fuego. */
@@ -59,12 +93,12 @@ export type Mesa = {
   id: string;
   x: number;
   z: number;
-  objeto: Plato | null;
+  /** Platos sobre la mesa (servidos o sucios). */
+  platos: Plato[];
   clienteId: number | null;
 };
 
 export type FaseCliente =
-  | 'entrando'
   | 'cola'
   | 'yendoAMesa'
   | 'pidiendo'
@@ -74,8 +108,23 @@ export type FaseCliente =
   | 'saliendo'
   | 'fuera';
 
+export type TipoCliente = {
+  id: string;
+  nombre: string;
+  peso: number;
+  paciencia: number;
+  pago: number;
+  propina: number;
+  comensales: number;
+  desdeDia: number;
+  reputacionMinima: number;
+  calidadMinima: number;
+  soloPrimeraParte: number;
+};
+
 export type Cliente = {
   id: number;
+  tipo: TipoCliente;
   fase: FaseCliente;
   mesaId: string | null;
   x: number;
@@ -83,18 +132,23 @@ export type Cliente = {
   ruta: { x: number; z: number }[];
   paciencia: number;
   pacienciaMax: number;
-  recetaId: string;
+  /** Multiplicador de paciencia del cliente (tipo y día). */
+  factorPaciencia: number;
+  /** Una receta por comensal. */
+  pedido: string[];
+  /** Calidad de cada plato servido, en el orden en que se sirvieron. */
+  servidos: { recetaId: string; calidad: number; quemado: boolean }[];
   colorCamisa: number;
+  colorPareja: number;
   pedidoEn: number;
-  servidoEn: number;
   calidad: number;
   enfadado: boolean;
   comiendoRestante: number;
-  platoQuemado: boolean;
 };
 
 export type Resena = {
   clienteId: number;
+  dia: number;
   estrellas: number;
   motivo: string;
 };
@@ -112,21 +166,42 @@ export type EventoJuego =
   | { tipo: 'fuego'; estacionId: string }
   | { tipo: 'apagado'; estacionId: string }
   | { tipo: 'clienteLlega'; clienteId: number }
-  | { tipo: 'pedidoTomado'; clienteId: number; recetaId: string }
+  | { tipo: 'pedidoTomado'; clienteId: number; recetas: string[] }
   | { tipo: 'servido'; clienteId: number; calidad: number }
   | { tipo: 'platoEquivocado'; clienteId: number }
   | { tipo: 'cobrado'; clienteId: number; total: number; propina: number }
   | { tipo: 'enfadado'; clienteId: number }
   | { tipo: 'resena'; resena: Resena }
+  | { tipo: 'sinStock'; ingrediente: TipoIngrediente }
   | { tipo: 'invalido'; motivo: string }
+  | { tipo: 'abierto' }
+  | { tipo: 'ultimosClientes' }
   | { tipo: 'finJornada' };
+
+export type Componente = { tipo: TipoIngrediente; estado: EstadoIngrediente };
 
 export type Receta = {
   id: string;
   nombre: string;
   precio: number;
-  componentes: { tipo: TipoIngrediente; estado: EstadoIngrediente }[];
+  componentes: Componente[];
+};
+
+export type Proceso = {
+  estacion: string;
+  tipo: TipoIngrediente;
+  de: EstadoIngrediente;
+  a: EstadoIngrediente;
+  segundos: number;
+  manual?: boolean;
+  quemaTras?: number;
 };
 
 export type Balance = typeof import('../config/balance.json');
 export type Layout = typeof import('../config/layout.json');
+
+/** Un plato del menú del día con su precio final. */
+export type PlatoMenu = { recetaId: string; factor: number };
+
+/** Lote de stock: misma fecha de caducidad. */
+export type Lote = { tipo: TipoIngrediente; cantidad: number; caduca: number };

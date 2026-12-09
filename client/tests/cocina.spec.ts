@@ -29,14 +29,55 @@ async function mantenerEspacioHasta(page: Page, condicion: () => Promise<boolean
 
 test.setTimeout(90_000);
 
-test('servir una ensalada completa con teclado: pedido, corte, emplatado, cobro y fregado', async ({ page }) => {
+test('preparación: comprar en el mercado y cambiar el menú con Tab, y abrir', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#boton-empezar').click();
+  await expect.poll(async () => (await juego(page)).jornada).toBe('preparacion');
+  await expect(page.locator('#hud-fase')).toHaveText('Día 1 · Preparación');
+
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#panel-gestion')).toBeVisible();
+  const antes = await juego(page);
+  await page.locator('[data-accion="comprar"][data-valor="papa"]').click();
+  await expect.poll(async () => (await juego(page)).stock.papa).toBe(5);
+  expect((await juego(page)).dinero).toBeLessThan(antes.dinero);
+
+  // El reloj de preparación se para mientras se gestiona.
+  const reloj = await page.locator('#hud-reloj').textContent();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#hud-reloj')).toHaveText(reloj!);
+
+  await page.locator('.panel-pestanas [data-valor="menu"]').click();
+  await page.locator('[data-accion="menu"][data-valor="papasFritas"]').click();
+  await page.locator('[data-accion="subir"][data-valor="ensalada"]').click();
+  const menu = (await juego(page)).menu;
+  expect(menu.map((m) => m.recetaId)).toContain('papasFritas');
+  expect(menu.find((m) => m.recetaId === 'ensalada')!.precio).toBe(9);
+
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#panel-gestion')).toBeHidden();
+  await page.locator('#boton-abrir').click();
+  await expect.poll(async () => (await juego(page)).jornada).toBe('servicio');
+  await expect(page.locator('#boton-abrir')).toBeHidden();
+
+  // Abierto, el menú ya no se puede tocar y comprar cuesta más.
+  await page.keyboard.press('Tab');
+  await page.locator('.panel-pestanas [data-valor="mercado"]').click();
+  await expect(page.locator('.panel-aviso')).toContainText('urgente');
+  await page.locator('.panel-pestanas [data-valor="menu"]').click();
+  await expect(page.locator('[data-accion="menu"][data-valor="tostones"]')).toBeDisabled();
+});
+
+test('servir una ensalada completa con teclado: pedido, dispensador, corte, emplatado, cobro y fregado', async ({ page }) => {
   const errores: string[] = [];
   page.on('pageerror', (err) => errores.push(err.message));
   page.on('console', (m) => m.type() === 'error' && errores.push(m.text()));
 
   await page.goto('/');
   await page.locator('#boton-empezar').click();
+  await page.locator('#boton-abrir').click();
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.pararLlegadas!());
+  const cajaInicial = (await juego(page)).dinero;
   const { mesaId } = await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.crearCliente!('ensalada'));
   expect(mesaId).toBeTruthy();
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.avanzar!(8));
@@ -48,17 +89,20 @@ test('servir una ensalada completa con teclado: pedido, corte, emplatado, cobro 
   await expect.poll(async () => (await juego(page)).clientes[0]?.fase).toBe('esperandoComida');
   await expect(page.locator('.ticket')).toContainText('Ensalada');
 
-  // Lechuga y tomate a las tablas, y cortar manteniendo Espacio.
-  for (const [nevera, tabla, nombre] of [
-    ['nevera-lechuga', 'tabla-1', 'Lechuga cortada'],
-    ['nevera-tomate', 'tabla-2', 'Tomate cortado'],
+  // Lechuga (tecla 2) y tomate (tecla 1) de la nevera de verduras a las tablas.
+  for (const [tecla, tabla, nombre] of [
+    ['Digit2', 'tabla-1', 'Lechuga cortada'],
+    ['Digit1', 'tabla-2', 'Tomate cortado'],
   ]) {
-    await frente(page, nevera);
-    await e(page);
+    await frente(page, 'nevera-verduras');
+    await expect(page.locator('#selector')).toBeVisible();
+    await page.keyboard.press(tecla);
+    await page.waitForTimeout(80);
     await frente(page, tabla);
     await e(page);
     await mantenerEspacioHasta(page, async () => (await juego(page)).estaciones[tabla] === nombre);
   }
+  expect((await juego(page)).stock.lechuga).toBe(9);
 
   // Plato limpio + emplatar las dos cosas.
   await frente(page, 'platos');
@@ -78,9 +122,8 @@ test('servir una ensalada completa con teclado: pedido, corte, emplatado, cobro 
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.avanzar!(7));
   await expect.poll(async () => (await juego(page)).clientes[0]?.fase).toBe('esperandoCuenta');
   await e(page);
-  await expect.poll(async () => (await juego(page)).dinero).toBeGreaterThanOrEqual(8);
+  await expect.poll(async () => (await juego(page)).dinero).toBeGreaterThanOrEqual(cajaInicial + 8);
   expect((await juego(page)).resenas).toEqual([5]);
-  await expect(page.locator('#hud-caja')).not.toHaveText('0 €');
 
   // Recoger el plato sucio y fregarlo.
   await e(page);
@@ -89,17 +132,31 @@ test('servir una ensalada completa con teclado: pedido, corte, emplatado, cobro 
   await e(page);
   expect((await juego(page)).enMano).toBeNull();
   await mantenerEspacioHasta(page, async () => (await page.locator('.contador').filter({ hasText: 'limpio' }).textContent()) === '3 limpios');
-  await expect(page.locator('.contador').filter({ hasText: 'limpios' })).toHaveText('3 limpios');
 
   expect(errores).toEqual([]);
 });
 
-test('la jornada termina con el resumen y se puede volver a jugar', async ({ page }) => {
-  await page.goto('/');
+test('al cerrar se ve el balance del día y se pasa al siguiente', async ({ page }) => {
+  await page.goto('/?pruebas');
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.setState('complete'));
   await expect(page.locator('#pantalla-resumen')).toBeVisible();
-  await page.locator('#boton-reiniciar').click();
+  await expect(page.locator('.cuentas')).toContainText('Luz y gas');
+  await page.locator('#boton-siguiente').click();
   await expect(page.locator('#pantalla-resumen')).toBeHidden();
-  await expect.poll(async () => (await juego(page)).fase).toBe('jugando');
-  await expect(page.locator('#hud-reloj')).toHaveText(/^[34]:\d\d$/);
+  await expect.poll(async () => (await juego(page)).dia).toBe(2);
+  await expect(page.locator('#hud-fase')).toHaveText('Día 2 · Preparación');
+});
+
+test('la partida se guarda al cerrar el día y se puede continuar', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#boton-empezar').click();
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.terminarDia!());
+  await expect(page.locator('#pantalla-resumen')).toBeVisible();
+  const caja = (await juego(page)).dinero;
+
+  await page.reload();
+  await expect(page.locator('#boton-continuar')).toHaveText('Continuar · Día 2');
+  await page.locator('#boton-continuar').click();
+  await expect.poll(async () => (await juego(page)).dia).toBe(2);
+  expect((await juego(page)).dinero).toBe(caja);
 });

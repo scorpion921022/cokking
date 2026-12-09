@@ -28,7 +28,14 @@ interface ThreeGameDiagnostics {
     objetivo: string | null;
     enMano: string | null;
     dinero: number;
-    clientes: { id: number; fase: string; mesa: string | null; receta: string }[];
+    dia: number;
+    jornada: string;
+    reputacion: number;
+    panel: string | null;
+    stock: Record<string, number>;
+    menu: { recetaId: string; precio: number }[];
+    resumen: { dia: number; beneficio: number; cajaFinal: number; quiebra: boolean } | null;
+    clientes: { id: number; fase: string; mesa: string | null; tipo: string; pedido: string[] }[];
     stats: Record<string, number>;
     resenas: number[];
     estaciones: Record<string, string | null>;
@@ -50,7 +57,9 @@ interface ThreeGameTestHooks {
   /** Solo pruebas: coloca al chef frente a una estación o mesa. */
   teleportFrente?(id: string): void;
   /** Solo pruebas: hace entrar a un cliente con una receta concreta. */
-  crearCliente?(recetaId: string): { id: number; mesaId: string | null };
+  crearCliente?(recetas: string | string[], tipo?: string): { id: number; mesaId: string | null };
+  /** Solo pruebas: termina el servicio y la gracia y muestra el cierre. */
+  terminarDia?(): void;
   /** Solo pruebas: avanza la simulación sin esperar tiempo real. */
   avanzar?(segundos: number): void;
   /** Solo pruebas: desactiva las llegadas automáticas de clientes. */
