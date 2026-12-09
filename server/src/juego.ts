@@ -18,4 +18,5 @@ export function cargarPartida(json: string): Partida {
 }
 
 export { Partida };
+export { CIUDAD, limitesCiudad, partidaTrabajo, type Trabajo } from '../../client/src/sim/Ciudad';
 export { Sala, type Intencion } from '../../client/src/sim/Sala';

@@ -23,6 +23,11 @@ export class InputController {
   bloqueado = false;
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
+    // Escribiendo en un formulario (cuenta, chat): las teclas son texto, no juego.
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.code === 'Escape') this.escapePendiente = true;
+      return;
+    }
     if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter')) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     if (!e.repeat) {

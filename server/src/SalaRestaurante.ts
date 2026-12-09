@@ -1,106 +1,125 @@
-import { Room, type Client } from 'colyseus';
-import type { Almacen, FichaRestaurante } from './Almacen';
-import { cargarPartida, Sala, type Intencion } from './juego';
+import type { Client } from 'colyseus';
+import type { FichaRestaurante } from './Almacen';
+import { CIUDAD, cargarPartida, Sala } from './juego';
+import { RECONEXION, SalaJuego, type Auth, type InfoLocal } from './SalaJuego';
 
-type Auth = { cuenta: string };
-type Opciones = { restauranteId: string; token: string };
+type Opciones = { restauranteId: string; token: string; rol?: 'cliente'; pedido?: string[] };
+type AuthRestaurante = Auth & { cliente: boolean; pedido: string[] };
 
-/** Pasos por segundo de la simulación (GDD: 20 Hz). */
-const HZ = 20;
-/** Segundos para volver tras un corte sin perder el chef (GDD: 60 s). */
-const RECONEXION = 60;
 /** Cada cuánto se guarda en disco mientras se prepara el día. */
 const GUARDADO_MS = 60_000;
+/** Clientes jugadores a la vez en un restaurante. */
+const MAX_VISITANTES = 8;
 
 /**
- * Sala Colyseus de un restaurante: una por restaurante abierto. Toda la lógica
- * vive en `Sala` (la misma simulación del cliente); aquí solo hay red y disco.
+ * Sala Colyseus de un restaurante de jugadores: una por restaurante abierto.
+ * Dentro están sus socios (cocinan) y, en el servicio, jugadores que vienen a
+ * comer (fase 4). Sin socios dentro, el restaurante está cerrado.
  */
-export class SalaRestaurante extends Room {
-  static almacen: Almacen;
-
+export class SalaRestaurante extends SalaJuego {
   private ficha!: FichaRestaurante;
-  private sala!: Sala;
   private ultimoGuardado = Date.now();
+  private estadoPublico = '';
 
   onCreate(opciones: Opciones): void {
-    const ficha = SalaRestaurante.almacen.restaurante(opciones.restauranteId);
+    const ficha = this.almacen.restaurante(opciones.restauranteId);
     if (!ficha) throw new Error('Restaurante desconocido');
     this.ficha = ficha;
-    this.sala = new Sala(cargarPartida(ficha.partida), () => this.guardar(true));
-    this.maxClients = 4;
-    this.autoDispose = true;
-    this.setMetadata({ restauranteId: ficha.id, nombre: ficha.nombre });
-    this.setSimulationInterval((ms) => this.paso(ms / 1000), 1000 / HZ);
-
-    this.onMessage('i', (client: Client, m: Intencion) => {
-      if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
-      const r = this.sala.intencion(client.sessionId, m);
-      if (m.t === 'gestion') {
-        client.send('gestion', { accion: m.accion, ...(r ?? { ok: false, motivo: 'No se pudo' }) });
-        if (r?.ok) this.guardar();
-      }
-      if (m.t === 'siguienteDia' || m.t === 'abrir') this.guardar();
+    this.sala = new Sala(cargarPartida(ficha.partida), () => this.guardar(true), {
+      alPagar: (cuenta, importe) => this.almacen.moverCartera(cuenta, importe),
+      alInspirar: (cuenta) => this.almacen.inspirar(cuenta, CIUDAD.inspiracion.minutos),
     });
+    this.maxClients = 4 + MAX_VISITANTES;
+    this.publicar();
+    this.iniciar();
   }
 
-  onAuth(_client: Client, opciones: Opciones): Auth {
-    const cuenta = SalaRestaurante.almacen.cuentaDe(opciones?.token);
+  protected info(): InfoLocal {
+    const f = this.ficha;
+    return { id: f.id, nombre: f.nombre, codigo: f.codigo, socios: f.socios, dueno: f.dueno };
+  }
+
+  protected rol(client: Client): 'socio' | 'cliente' {
+    return (client.auth as AuthRestaurante).cliente ? 'cliente' : 'socio';
+  }
+
+  onAuth(_client: Client, opciones: Opciones): AuthRestaurante {
+    const cuenta = this.almacen.cuentaDe(opciones?.token);
     if (!cuenta) throw new Error('Inicia sesión otra vez');
-    const ficha = SalaRestaurante.almacen.restaurante(opciones?.restauranteId);
-    if (!ficha || !SalaRestaurante.almacen.esSocio(ficha, cuenta)) throw new Error('No eres socio de ese restaurante');
-    return { cuenta };
+    const ficha = this.almacen.restaurante(opciones?.restauranteId);
+    if (!ficha) throw new Error('Ese restaurante no existe');
+    if (opciones?.rol !== 'cliente') {
+      if (!this.almacen.esSocio(ficha, cuenta)) throw new Error('No eres socio de ese restaurante');
+      return { cuenta, cliente: false, pedido: [] };
+    }
+    // Viene a comer: tiene que haber servicio, carta y dinero en la cartera.
+    const pedido = Array.isArray(opciones.pedido) ? opciones.pedido.map(String).slice(0, 4) : [];
+    const motivo = this.sala.motivoNoComer(cuenta, pedido);
+    if (motivo) throw new Error(motivo);
+    if (this.sala.visitantes.size >= MAX_VISITANTES) throw new Error('No caben más clientes ahora');
+    const necesita = Math.ceil(this.sala.precioPedido(pedido) * CIUDAD.visita.margenCartera);
+    if (this.almacen.perfil(cuenta).cartera < necesita) throw new Error(`Necesitas al menos ${necesita} € en la cartera`);
+    return { cuenta, cliente: true, pedido };
   }
 
-  onJoin(client: Client, _opciones: Opciones, auth: Auth): void {
-    const cuenta = (client.auth as Auth | undefined)?.cuenta ?? auth.cuenta;
-    this.sala.entrar(client.sessionId, cuenta, cuenta);
-    client.send('bienvenida', {
-      yo: client.sessionId,
-      restaurante: { id: this.ficha.id, nombre: this.ficha.nombre, codigo: this.ficha.codigo, socios: this.ficha.socios, dueno: this.ficha.dueno },
-      instantanea: this.sala.completa(),
-    });
+  onJoin(client: Client): void {
+    const auth = client.auth as AuthRestaurante;
+    const nombre = this.almacen.perfil(auth.cuenta).nombre;
+    if (auth.cliente) {
+      const v = this.sala.entrarCliente(client.sessionId, auth.cuenta, nombre, auth.pedido);
+      if (typeof v === 'string') throw new Error(v);
+    } else {
+      this.sala.entrar(client.sessionId, auth.cuenta, nombre, this.ritmo(auth.cuenta));
+    }
+    this.bienvenida(client);
   }
 
   async onDrop(client: Client): Promise<void> {
     this.sala.desconectar(client.sessionId);
-    await this.allowReconnection(client, RECONEXION);
-  }
-
-  onReconnect(client: Client): void {
-    const j = this.sala.jugadores.get(client.sessionId);
-    if (j) j.conectado = true;
-    client.send('bienvenida', {
-      yo: client.sessionId,
-      restaurante: { id: this.ficha.id, nombre: this.ficha.nombre, codigo: this.ficha.codigo, socios: this.ficha.socios, dueno: this.ficha.dueno },
-      instantanea: this.sala.completa(),
-    });
+    await this.allowReconnection(client, (client.auth as AuthRestaurante).cliente ? 20 : RECONEXION);
   }
 
   onLeave(client: Client): void {
+    if ((client.auth as AuthRestaurante).cliente) {
+      this.sala.salirCliente(client.sessionId);
+      return;
+    }
     this.sala.salir(client.sessionId);
     this.guardar();
+    // Sin socios el restaurante cierra: los clientes jugadores se van.
+    if (this.sala.jugadores.size === 0) {
+      for (const c of this.clients) if ((c.auth as AuthRestaurante | undefined)?.cliente) c.leave(4001, 'El restaurante ha cerrado');
+    }
   }
 
   onDispose(): void {
     this.guardar();
   }
 
-  private paso(dt: number): void {
-    // Un tick largo (servidor ocupado) no debe saltarse medio servicio.
-    const eventos = this.sala.tick(Math.min(dt, 0.25));
-    const cambios = this.sala.cambios();
-    if (cambios) this.broadcast('s', cambios);
-    if (eventos.length) this.broadcast('e', eventos);
+  protected alGestion(ok: boolean): void {
+    if (ok) this.guardar();
+  }
+
+  protected alPaso(): void {
+    this.publicar();
     if (Date.now() - this.ultimoGuardado > GUARDADO_MS) this.guardar();
+  }
+
+  /** Estado visible desde la ciudad: preparando, abierto (sirviendo) o cerrando. */
+  private publicar(): void {
+    const r = this.sala.partida.jornada;
+    const estado = this.sala.fase !== 'jugando' ? 'cerrando' : r?.fase === 'servicio' ? 'abierto' : r?.fase === 'preparacion' ? 'preparando' : 'cerrando';
+    if (estado === this.estadoPublico) return;
+    this.estadoPublico = estado;
+    this.setMetadata({ restauranteId: this.ficha.id, nombre: this.ficha.nombre, estado });
   }
 
   /** Guarda la partida si no se está a mitad de servicio (o siempre, al cerrar el día). */
   private guardar(forzar = false): void {
     if (!forzar && !this.sala.guardable) return;
     this.ultimoGuardado = Date.now();
-    const ficha = SalaRestaurante.almacen.restaurante(this.ficha.id) ?? this.ficha;
+    const ficha = this.almacen.restaurante(this.ficha.id) ?? this.ficha;
     ficha.partida = this.sala.partida.serializar();
-    SalaRestaurante.almacen.guardar(ficha);
+    this.almacen.guardar(ficha);
   }
 }

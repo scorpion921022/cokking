@@ -2,6 +2,7 @@ import { aplicarGestion, esAccionGestion, type ResultadoGestion } from './Gestio
 import type { Partida, ResumenDia } from './Partida';
 import type { Actor, Estadisticas, Restaurant } from './Restaurant';
 import type { Cliente, EventoJuego, Mesa, Objeto, Resena } from './types';
+import { sueldoTurno, type Trabajo } from './Ciudad';
 
 /**
  * Sala de un restaurante en equipo (GDD sección 15): el servidor autoritativo
@@ -24,6 +25,34 @@ export type JugadorSala = {
   usando: string | null;
   trabajando: boolean;
   conectado: boolean;
+  /** Ritmo de trabajo (1, o más si viene inspirado de comer fuera). */
+  ritmo: number;
+};
+
+/** Reseña que un cliente jugador tiene que dejar al terminar. */
+export type ResenaPendiente = { estrellas: number; motivo: string; evidencias: string[]; minimo: number };
+
+/** Un jugador que ha venido a comer (fase 4). */
+export type Visitante = {
+  id: string;
+  cuenta: string;
+  nombre: string;
+  clienteId: number;
+  pedido: string[];
+  pendiente: ResenaPendiente | null;
+  /** Ya salió del local (o se fue enfadado). */
+  terminado: boolean;
+  pagado: number;
+  resenado: boolean;
+};
+
+export type OpcionesSala = {
+  /** Restaurante de bots: los jugadores son empleados con sueldo y no gestionan. */
+  trabajo?: Trabajo;
+  /** Movimientos de dinero de las cuentas (cartera): sueldo (+) o lo que paga un cliente jugador (−). */
+  alPagar?: (cuenta: string, importe: number, concepto: string) => void;
+  /** Un cliente jugador terminó de comer: queda inspirado. */
+  alInspirar?: (cuenta: string) => void;
 };
 
 export type Intencion =
@@ -33,20 +62,22 @@ export type Intencion =
   | { t: 'usar'; id: string | null }
   | { t: 'abrir' }
   | { t: 'siguienteDia' }
-  | { t: 'gestion'; accion: string; valor: string };
+  | { t: 'gestion'; accion: string; valor: string }
+  | { t: 'resenar'; estrellas: number };
 
 export type FaseSala = 'jugando' | 'resumen' | 'quiebra';
 
 /** Estado que ve un cliente, por secciones: solo se envían las que cambian. */
 export type Instantanea = {
-  sala?: { fase: FaseSala; resumen: ResumenDia | null; stats: Estadisticas | null };
+  sala?: { fase: FaseSala; resumen: ResumenDia | null; stats: Estadisticas | null; pago: { sueldo: number; atendidos: number } | null; trabajo: string | null };
   partida?: Partida['estado'];
   jornada?: { fase: Restaurant['fase']; tiempo: number; tiempoFase: number; stats: Estadisticas; resenas: Resena[] };
   estaciones?: Restaurant['estaciones'];
   mesas?: Mesa[];
   clientes?: (Omit<Cliente, 'tipo'> & { tipo: string })[];
   bots?: { empleado: Restaurant['plantilla']['bots'][number]['empleado']; x: number; z: number; rumbo: number; mano: Objeto | null; andando: boolean; trabajando: boolean; texto: string }[];
-  jugadores?: { id: string; cuenta: string; nombre: string; color: number; x: number; z: number; rumbo: number; andando: boolean; trabajando: boolean; mano: Objeto | null; conectado: boolean }[];
+  jugadores?: { id: string; cuenta: string; nombre: string; color: number; x: number; z: number; rumbo: number; andando: boolean; trabajando: boolean; mano: Objeto | null; conectado: boolean; inspirado: boolean }[];
+  visitantes?: { id: string; nombre: string; clienteId: number; pedido: string[]; pendiente: ResenaPendiente | null; terminado: boolean; pagado: number }[];
 };
 
 export type SeccionInstantanea = keyof Instantanea;
@@ -62,12 +93,16 @@ export class Sala {
   resumen: ResumenDia | null = null;
   /** Estadísticas del día cerrado (para el resumen). */
   statsCierre: Estadisticas | null = null;
+  /** Sueldo del último turno (restaurante de bots). */
+  pago: { sueldo: number; atendidos: number } | null = null;
+  readonly visitantes = new Map<string, Visitante>();
   private ultimas = new Map<SeccionInstantanea, string>();
   private eventos: EventoJuego[] = [];
 
   constructor(
     readonly partida: Partida,
     private readonly alCerrarDia: (resumen: ResumenDia) => void = () => {},
+    readonly opciones: OpcionesSala = {},
   ) {
     if (partida.estado.quebrado) this.fase = 'quiebra';
     else if (!partida.jornada) this.prepararJornada(partida.empezarDia());
@@ -86,13 +121,14 @@ export class Sala {
   // Jugadores
 
   /** Entra un socio. Si ya estaba (reconexión con otra sesión), recupera su chef. */
-  entrar(id: string, cuenta: string, nombre: string): JugadorSala {
+  entrar(id: string, cuenta: string, nombre: string, ritmo = 1): JugadorSala {
     const previo = [...this.jugadores.values()].find((j) => j.cuenta === cuenta);
     if (previo) {
       this.jugadores.delete(previo.id);
       previo.id = id;
       previo.actor.id = id;
       previo.conectado = true;
+      previo.ritmo = Math.max(previo.ritmo, ritmo);
       this.jugadores.set(id, previo);
       return previo;
     }
@@ -113,6 +149,7 @@ export class Sala {
       usando: null,
       trabajando: false,
       conectado: true,
+      ritmo,
     };
     this.jugadores.set(id, j);
     if (this.partida.jornada) this.prepararJornada(this.jornada);
@@ -134,6 +171,88 @@ export class Sala {
     if (this.partida.jornada) this.prepararJornada(this.jornada);
   }
 
+  // ---------------------------------------------------------------------------
+  // Clientes jugadores (fase 4)
+
+  /** Comidas y bebidas que se pueden pedir ahora mismo. */
+  carta(): { comidas: string[]; bebidas: string[] } {
+    const r = this.partida.jornada;
+    return { comidas: r?.comidasMenu.map((x) => x.id) ?? [], bebidas: r?.bebidasMenu.map((x) => x.id) ?? [] };
+  }
+
+  /** Precio de un pedido según el menú de hoy. */
+  precioPedido(pedido: string[]): number {
+    return pedido.reduce((s, id) => s + this.partida.precioMenu(id), 0);
+  }
+
+  /** ¿Puede entrar a comer? Devuelve el motivo si no. */
+  motivoNoComer(cuenta: string, pedido: string[]): string | null {
+    if (this.opciones.trabajo) return 'Aquí solo se viene a trabajar';
+    const r = this.partida.jornada;
+    if (this.fase !== 'jugando' || !r || r.fase !== 'servicio') return 'El restaurante no está sirviendo ahora';
+    if ([...this.jugadores.values()].some((j) => j.cuenta === cuenta)) return 'Eres socio: aquí se viene a cocinar';
+    if ([...this.visitantes.values()].some((v) => v.cuenta === cuenta && !v.terminado)) return 'Ya estás comiendo aquí';
+    const { comidas, bebidas } = this.carta();
+    const cfg = this.partida.balance.clienteJugador;
+    const nComidas = pedido.filter((x) => comidas.includes(x)).length;
+    const nBebidas = pedido.filter((x) => bebidas.includes(x)).length;
+    if (!Array.isArray(pedido) || nComidas + nBebidas !== pedido.length) return 'Eso no está en la carta';
+    if (nComidas < 1 || nComidas > cfg.comidasMax || nBebidas > cfg.bebidasMax) return 'Pide un plato y, si quieres, una bebida';
+    return null;
+  }
+
+  /** Un jugador entra a comer: se crea su cliente en la puerta. */
+  entrarCliente(id: string, cuenta: string, nombre: string, pedido: string[]): Visitante | string {
+    const motivo = this.motivoNoComer(cuenta, pedido);
+    if (motivo) return motivo;
+    const c = this.jornada.crearCliente([...pedido], 'normal', nombre);
+    const v: Visitante = { id, cuenta, nombre, clienteId: c.id, pedido: [...pedido], pendiente: null, terminado: false, pagado: 0, resenado: false };
+    this.visitantes.set(id, v);
+    return v;
+  }
+
+  /** El cliente jugador se va (desconexión o salir): si no reseñó, se usa la reseña sugerida. */
+  salirCliente(id: string): void {
+    const v = this.visitantes.get(id);
+    if (!v) return;
+    if (v.pendiente) this.resenarVisitante(v, v.pendiente.estrellas);
+    else if (!v.terminado && this.partida.jornada) this.jornada.abandonar(v.clienteId);
+    this.visitantes.delete(id);
+  }
+
+  private resenarVisitante(v: Visitante, estrellas: number): boolean {
+    const p = v.pendiente;
+    if (!p || !this.partida.jornada || !Number.isInteger(estrellas) || estrellas < p.minimo || estrellas > 5) return false;
+    const textos = ['', 'Muy mal', 'Flojo', 'Correcto', 'Muy bien', '¡Me encantó!'];
+    const motivo = p.evidencias.length && estrellas <= 2 ? p.motivo : estrellas >= 4 && !p.evidencias.length ? textos[estrellas] : p.motivo;
+    this.jornada.resenaJugador(v.clienteId, v.nombre, estrellas, motivo, p.evidencias);
+    v.pendiente = null;
+    v.resenado = true;
+    return true;
+  }
+
+  /** Eventos de los clientes jugadores: pagar, inspirarse y reseña pendiente. */
+  private seguirVisitantes(eventos: EventoJuego[]): void {
+    if (!this.visitantes.size) return;
+    const porCliente = new Map([...this.visitantes.values()].map((v) => [v.clienteId, v]));
+    for (const e of eventos) {
+      if (!('clienteId' in e)) continue;
+      const v = porCliente.get(e.clienteId as number);
+      if (!v) continue;
+      if (e.tipo === 'cobrado') {
+        v.pagado = e.total;
+        this.opciones.alPagar?.(v.cuenta, -e.total, `Comida en ${this.partida.estado.dia}`);
+        this.opciones.alInspirar?.(v.cuenta);
+      } else if (e.tipo === 'resenaPendiente') {
+        v.pendiente = { estrellas: e.estrellas, motivo: e.motivo, evidencias: e.evidencias, minimo: e.minimo };
+      }
+    }
+    for (const v of this.visitantes.values()) {
+      const c = this.jornada.cliente(v.clienteId);
+      if (!v.terminado && (!c || c.fase === 'saliendo')) v.terminado = true;
+    }
+  }
+
   get conectados(): number {
     return [...this.jugadores.values()].filter((j) => j.conectado).length;
   }
@@ -143,6 +262,11 @@ export class Sala {
 
   /** Aplica lo que pide un socio. Devuelve el resultado de una acción de gestión (si lo era). */
   intencion(id: string, m: Intencion): ResultadoGestion | null {
+    const visitante = this.visitantes.get(id);
+    if (visitante) {
+      if (m?.t === 'resenar') this.resenarVisitante(visitante, Number(m.estrellas));
+      return null;
+    }
     const j = this.jugadores.get(id);
     if (!j) return null;
     if (m.t === 'siguienteDia') {
@@ -150,6 +274,7 @@ export class Sala {
         this.fase = 'jugando';
         this.resumen = null;
         this.statsCierre = null;
+        this.pago = null;
         for (const o of this.jugadores.values()) o.actor.mano = null;
         this.prepararJornada(this.partida.empezarDia());
       }
@@ -183,6 +308,7 @@ export class Sala {
         r.abrir();
         return null;
       case 'gestion':
+        if (this.opciones.trabajo) return { ok: false, motivo: 'Eres empleado: la gestión es cosa de la casa' };
         if (!esAccionGestion(m.accion)) return { ok: false, motivo: 'Acción desconocida' };
         return aplicarGestion(this.partida, m.accion, String(m.valor ?? ''));
     }
@@ -209,10 +335,12 @@ export class Sala {
       r.jugadores = [...this.jugadores.values()].filter((j) => j.conectado).map((j) => ({ x: j.x, z: j.z }));
       for (const j of this.jugadores.values()) {
         j.trabajando = false;
-        if (j.usando && j.conectado) j.trabajando = r.como(j.actor, () => r.usar(j.usando!, dt));
+        if (j.usando && j.conectado) j.trabajando = r.como(j.actor, () => r.usar(j.usando!, dt * j.ritmo));
       }
       r.update(dt);
-      this.eventos.push(...r.sacarEventos());
+      const nuevos = r.sacarEventos();
+      this.seguirVisitantes(nuevos);
+      this.eventos.push(...nuevos);
       if (r.terminada) this.cerrarDia();
     }
     const salida = this.eventos;
@@ -221,7 +349,16 @@ export class Sala {
   }
 
   private cerrarDia(): void {
+    // Las reseñas que los clientes jugadores no llegaron a dejar cuentan con lo sugerido.
+    for (const v of this.visitantes.values()) if (v.pendiente) this.resenarVisitante(v, v.pendiente.estrellas);
+    this.eventos.push(...this.jornada.sacarEventos());
     this.statsCierre = { ...this.jornada.stats };
+    const t = this.opciones.trabajo;
+    if (t) {
+      const sueldo = sueldoTurno(t, this.statsCierre.atendidos);
+      this.pago = { sueldo, atendidos: this.statsCierre.atendidos };
+      for (const j of this.jugadores.values()) this.opciones.alPagar?.(j.cuenta, sueldo, `Turno en ${t.nombre}`);
+    }
     // Lo que llevan los socios en las manos cuenta como sobrante (lo recoge sobrantes()).
     this.resumen = this.partida.cerrarDia();
     for (const j of this.jugadores.values()) {
@@ -251,7 +388,7 @@ export class Sala {
       resenas: p.estado.resenas.slice(-p.balance.partida.resenasParaReputacion),
     };
     return {
-      sala: { fase: this.fase, resumen: this.resumen, stats: this.statsCierre },
+      sala: { fase: this.fase, resumen: this.resumen, stats: this.statsCierre, pago: this.pago, trabajo: this.opciones.trabajo?.id ?? null },
       partida: estado,
       jornada: r
         ? { fase: r.fase, tiempo: r.tiempo, tiempoFase: r.tiempoFase, stats: r.stats, resenas: r.resenas }
@@ -274,6 +411,16 @@ export class Sala {
         trabajando: j.trabajando,
         mano: j.actor.mano,
         conectado: j.conectado,
+        inspirado: j.ritmo > 1,
+      })),
+      visitantes: [...this.visitantes.values()].map((v) => ({
+        id: v.id,
+        nombre: v.nombre,
+        clienteId: v.clienteId,
+        pedido: v.pedido,
+        pendiente: v.pendiente,
+        terminado: v.terminado,
+        pagado: v.pagado,
       })),
     };
   }

@@ -1696,3 +1696,315 @@ body.editando .placa-equipo {
     font-size: 0.72rem;
   }
 }
+
+/* ------------------------------------------------------------ La ciudad (fase 4) */
+
+body.en-ciudad #hud-izquierda,
+body.en-ciudad #tickets,
+body.en-ciudad #hud-abajo,
+body.en-ciudad #placa-equipo,
+body.en-ciudad #selector,
+body.de-cliente #boton-abrir,
+body.de-cliente #boton-gestion,
+body.de-cliente #tickets,
+body.de-cliente #hud-abajo,
+body.de-cliente #touch-controls,
+body.de-empleado #boton-gestion,
+body.de-empleado .placa:has(#hud-caja) {
+  display: none !important;
+}
+
+body.en-ciudad #boton-usar {
+  display: none;
+}
+
+.hud-ciudad {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.hud-ciudad[hidden],
+.pista-ciudad[hidden],
+.chat[hidden],
+.visita[hidden] {
+  display: none;
+}
+
+.placa-perfil small {
+  display: block;
+  margin-top: 2px;
+  color: #a0740f;
+  font-weight: 800;
+}
+
+.placa-perfil small[hidden] {
+  display: none;
+}
+
+.boton-gestion.secundario {
+  background: #6b7780;
+}
+
+.pista-ciudad {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(255, 250, 240, 0.94);
+  box-shadow: var(--sombra);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.chat {
+  position: absolute;
+  bottom: max(60px, calc(env(safe-area-inset-bottom) + 46px));
+  left: max(14px, env(safe-area-inset-left));
+  width: min(320px, calc(100vw - 28px));
+}
+
+.chat ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.chat li {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: rgba(28, 42, 51, 0.72);
+  color: #fff;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.chat li b {
+  color: var(--oro);
+}
+
+.chat input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 11px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: rgba(255, 250, 240, 0.9);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.chat input:focus {
+  border-color: var(--acento);
+  outline: none;
+}
+
+.etiqueta.cartel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 11px 6px;
+  border-radius: 10px;
+  background: rgba(255, 250, 240, 0.93);
+  box-shadow: var(--sombra);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.etiqueta.cartel.activo {
+  outline: 3px solid var(--acento);
+}
+
+.etiqueta.cartel b {
+  font-size: 0.9rem;
+}
+
+.etiqueta.cartel span[class^='estado-'] {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #6b7780;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.etiqueta.cartel .estado-abierto {
+  background: var(--verde);
+}
+
+.etiqueta.cartel .estado-preparando {
+  background: #d98a1f;
+}
+
+.etiqueta.cartel .estado-quiebra {
+  background: var(--rojo);
+}
+
+.etiqueta.cartel .estado-trabajo {
+  background: #2f6fa8;
+}
+
+.dicho {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tarjeta.ficha {
+  width: min(560px, 100%);
+}
+
+.ficha-rep,
+.ficha-lema {
+  margin: 0 0 10px;
+}
+
+.carta {
+  display: grid;
+  gap: 4px;
+}
+
+.opcion-carta {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #f3ead8;
+  cursor: pointer;
+}
+
+.opcion-carta:has(input:checked) {
+  background: #ffe1c9;
+  outline: 2px solid var(--acento);
+}
+
+.carta .boton-principal {
+  margin-top: 8px;
+}
+
+.resenas small.jugador {
+  color: #4a5d8a;
+  font-weight: 700;
+}
+
+.resenas small.evidencia {
+  display: block;
+  color: #9a2a1f;
+  font-size: 0.75rem;
+}
+
+.visita {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  width: min(420px, calc(100vw - 28px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--papel);
+  box-shadow: var(--sombra);
+  transform: translateX(-50%);
+}
+
+.visita .placa-titulo,
+.visita strong,
+.visita #visita-pedido,
+.visita .reloj-barra {
+  grid-column: 1;
+}
+
+.visita button {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: center;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #6b7780;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+#visita-pedido {
+  color: #5c6870;
+  font-size: 0.82rem;
+}
+
+.botones-estrellas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.estrella-boton {
+  flex: 1 1 0;
+  min-width: 80px;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: #f3ead8;
+  color: #d89a00;
+  font: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.estrella-boton:hover:not(:disabled) {
+  background: #ffe1c9;
+}
+
+.estrella-boton:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.boton-ciudad {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.boton-ciudad small {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+@media (max-width: 720px) {
+  .chat {
+    bottom: auto;
+    top: calc(84px + env(safe-area-inset-top));
+    width: min(240px, 60vw);
+  }
+
+  .pista-ciudad {
+    bottom: calc(150px + env(safe-area-inset-bottom));
+    white-space: normal;
+    text-align: center;
+    width: max-content;
+    max-width: 70vw;
+  }
+}

@@ -153,6 +153,14 @@ export type Cliente = {
   calidad: number;
   enfadado: boolean;
   comiendoRestante: number;
+  /** Fase 4: nombre del jugador que come aquí como cliente (si lo es). */
+  jugador?: string;
+  /** Segundo de servicio en que se sentó (para las evidencias de su reseña). */
+  sentadoEn?: number;
+  /** Segundo en que tuvo todo lo pedido. */
+  servidoEn?: number;
+  /** Le llevaron algo que no había pedido. */
+  equivocado?: boolean;
 };
 
 export type Resena = {
@@ -160,6 +168,9 @@ export type Resena = {
   dia: number;
   estrellas: number;
   motivo: string;
+  /** Fase 4: reseña de un jugador (su nombre) y las pruebas que la justifican. */
+  jugador?: string;
+  evidencias?: string[];
 };
 
 /** Lo que pasa en la jornada. `de` es la sesión del jugador en línea que lo provocó. */
@@ -184,6 +195,7 @@ type EventoBase =
   | { tipo: 'cobrado'; clienteId: number; total: number; propina: number }
   | { tipo: 'enfadado'; clienteId: number }
   | { tipo: 'resena'; resena: Resena }
+  | { tipo: 'resenaPendiente'; clienteId: number; jugador: string; estrellas: number; motivo: string; evidencias: string[]; minimo: number }
   | { tipo: 'sinStock'; ingrediente: TipoIngrediente }
   | { tipo: 'invalido'; motivo: string }
   | { tipo: 'abierto' }

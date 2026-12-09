@@ -637,6 +637,7 @@ export class Restaurant {
         const receta = recetaDelPlato(mano, this.recetas);
         const pendientes = this.pendientes(cliente);
         if (!receta || !pendientes.includes(receta.id)) {
+          cliente.equivocado = true;
           this.emitir({ tipo: 'platoEquivocado', clienteId: cliente.id });
           this.invalido(receta ? `No han pedido ${receta.nombre.toLowerCase()}` : 'Ese plato no está completo');
           return;
@@ -666,6 +667,7 @@ export class Restaurant {
       .map((r) => this.receta(r))
       .find((r) => r.bebida === vaso.tipo);
     if (!receta) {
+      cliente.equivocado = true;
       this.emitir({ tipo: 'platoEquivocado', clienteId: cliente.id });
       this.invalido('No han pedido esa bebida');
       return;
@@ -682,6 +684,7 @@ export class Restaurant {
     if (cliente.servidos.length < cliente.pedido.length) return;
     cliente.calidad = Math.round(cliente.servidos.reduce((s, x) => s + x.calidad, 0) / cliente.servidos.length);
     cliente.fase = 'comiendo';
+    cliente.servidoEn = this.tiempo;
     cliente.comiendoRestante = this.balance.clientes.segundosComiendo;
   }
 
@@ -734,6 +737,54 @@ export class Restaurant {
       motivo = 'No está a la altura de un paladar exigente';
     }
     return [estrellas, motivo];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Jugadores como clientes (fase 4)
+
+  /** Pruebas de mal servicio que justifican una mala reseña de un jugador (GDD sección 6). */
+  evidencias(c: Cliente): string[] {
+    const cfg = this.balance.clienteJugador;
+    const fuera: string[] = [];
+    const s = (n: number) => `${Math.round(n)} s`;
+    if (c.sentadoEn !== undefined) {
+      const tomado = c.pedidoEn > 0 ? c.pedidoEn : this.tiempo;
+      if (tomado - c.sentadoEn > cfg.segundosSinPedido) fuera.push(`Esperó ${s(tomado - c.sentadoEn)} sin que le tomaran nota`);
+    }
+    if (c.pedidoEn > 0) {
+      const hasta = c.servidoEn ?? this.tiempo;
+      if (hasta - c.pedidoEn > cfg.segundosPlato) fuera.push(`La comida tardó ${s(hasta - c.pedidoEn)}`);
+    }
+    const peor = c.servidos.reduce((m, x) => Math.min(m, x.calidad), 100);
+    if (c.servidos.length && peor < cfg.calidadMala) fuera.push(`Le sirvieron un plato de calidad ${peor}`);
+    if (c.equivocado) fuera.push('Le trajeron algo que no había pedido');
+    // Irse enfadado ya es prueba de mal servicio, aunque no llegara al límite de tiempo.
+    if (c.enfadado && !fuera.length) {
+      const desde = c.fase === 'esperandoComida' ? c.pedidoEn : c.sentadoEn;
+      const espera = desde !== undefined ? ` tras ${s(this.tiempo - desde)}` : '';
+      const textos: Record<string, string> = {
+        cola: 'No había mesa libre',
+        pidiendo: `Se fue sin que le tomaran nota${espera}`,
+        esperandoComida: `Se fue sin comer${espera}`,
+        esperandoCuenta: `Nadie le cobró${espera}`,
+      };
+      fuera.push(textos[c.fase] ?? 'Se fue sin que le atendieran');
+    }
+    return fuera;
+  }
+
+  /** La reseña que deja un jugador al terminar (ya validada por la sala). */
+  resenaJugador(clienteId: number, jugador: string, estrellas: number, motivo: string, evidencias: string[]): Resena {
+    const resena: Resena = { clienteId, dia: this.ctx.dia, estrellas, motivo, jugador, ...(evidencias.length ? { evidencias } : {}) };
+    this.resenas.push(resena);
+    this.emitir({ tipo: 'resena', resena });
+    return resena;
+  }
+
+  /** Un cliente jugador se va sin terminar (se desconecta): no paga ni reseña. */
+  abandonar(clienteId: number): void {
+    const c = this.cliente(clienteId);
+    if (c && c.fase !== 'saliendo') this.irse(c);
   }
 
   // ---------------------------------------------------------------------------
@@ -866,7 +917,7 @@ export class Restaurant {
   }
 
   /** Crea un cliente en la puerta. Expuesto para pruebas deterministas. */
-  crearCliente(recetas?: string[], tipoId?: string): Cliente {
+  crearCliente(recetas?: string[], tipoId?: string, jugador?: string): Cliente {
     const tipo = tipoId ? this.tiposCliente.find((t) => t.id === tipoId)! : this.elegirTipo();
     const pedido = recetas ?? this.pedidoAlAzar(tipo.comensales);
     const puerta = this.layout.puerta;
@@ -892,6 +943,7 @@ export class Restaurant {
       calidad: 0,
       enfadado: false,
       comiendoRestante: 0,
+      ...(jugador ? { jugador } : {}),
     };
     this.clientes.push(cliente);
     this.emitir({ tipo: 'clienteLlega', clienteId: cliente.id });
@@ -940,6 +992,7 @@ export class Restaurant {
         case 'yendoAMesa':
           if (this.andar(c, dt)) {
             c.fase = 'pidiendo';
+            c.sentadoEn = this.tiempo;
             c.pacienciaMax = cfg.paciencia.pedir * c.factorPaciencia;
             c.paciencia = c.pacienciaMax;
           }
@@ -1058,6 +1111,13 @@ export class Restaurant {
   }
 
   private resenar(c: Cliente, estrellas: number, motivo: string): void {
+    if (c.jugador) {
+      // Un jugador elige sus estrellas; sin pruebas de mal servicio, de 3 a 5.
+      const evidencias = this.evidencias(c);
+      const minimo = evidencias.length ? 1 : this.balance.clienteJugador.estrellasMinimasSinMotivo;
+      this.emitir({ tipo: 'resenaPendiente', clienteId: c.id, jugador: c.jugador, estrellas: Math.max(minimo, estrellas), motivo, evidencias, minimo });
+      return;
+    }
     const resena = { clienteId: c.id, dia: this.ctx.dia, estrellas, motivo };
     this.resenas.push(resena);
     this.emitir({ tipo: 'resena', resena });

@@ -2,7 +2,26 @@
 
 Juego web de restaurante multijugador: cocina en tiempo real, gestión del local y una ciudad compartida con otros jugadores. El diseño completo está en [`docs/GDD-Fogones-Online.pdf`](docs/GDD-Fogones-Online.pdf).
 
-## Estado: Fase 3 – Multijugador cooperativo
+## Estado: Fase 4 – Ciudad compartida
+
+![La plaza de la ciudad](docs/capturas/fase4-ciudad.png)
+
+Al jugar en línea, el botón **🏙️ Salir a la ciudad** del vestíbulo te lleva a una calle compartida con todos los jugadores conectados.
+
+- **Pasear** (WASD) entre los restaurantes de los jugadores, cada uno en su parcela con un cartel: nombre, estrellas y estado (*abierto*, *preparando*, *cerrado*, *en quiebra*). `M` abre el mapa para ir directo a una puerta.
+- **Ficha pública** (`E` en la puerta): la carta con precios y las últimas reseñas.
+- **Comer como cliente**: eliges plato y bebida y entras en el restaurante de otro jugador como un cliente más; los cocineros te ven sentado con tu nombre. Pagas de tu **cartera** y sales **inspirado** (cocinas más rápido un rato).
+- **Reseñas entre jugadores**: 3 a 5 estrellas; solo puedes poner 1–2 si hubo un fallo comprobable (te tuvieron sin pedir, tardó el plato, mala calidad, plato equivocado o te fuiste enfadado).
+- **Restaurantes de la ciudad** (Gran Hotel y La Cadena): haces un turno de cocinero con su personal y su menú y cobras un sueldo en tu cartera. Sirve para **reabrir** tu restaurante si quiebra.
+- **Chat de la plaza** (`Intro`).
+
+Diseño y detalles: [`docs/fase-4-diseno.md`](docs/fase-4-diseno.md).
+
+| Ficha de un restaurante | De visita como cliente | Turno en el Gran Hotel |
+|---|---|---|
+| ![Ficha](docs/capturas/fase4-ficha.png) | ![Visita](docs/capturas/fase4-visita.png) | ![Trabajo](docs/capturas/fase4-trabajo.png) |
+
+### Lo de la fase 3 (sigue igual)
 
 ![Dos socios en la misma cocina](docs/capturas/fase3-equipo.png)
 

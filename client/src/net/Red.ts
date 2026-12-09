@@ -1,6 +1,7 @@
 import { Client, type Room } from '@colyseus/sdk';
 import type { EventoJuego } from '../sim/types';
 import type { Instantanea, Intencion } from '../sim/Sala';
+import type { Resena } from '../sim/types';
 
 /**
  * Conexión con el servidor de Fogones Online (fase 3). El mismo servidor sirve
@@ -103,8 +104,16 @@ export class Api {
     this.sesion = null;
   }
 
-  yo(): Promise<{ nombre: string; restaurantes: ResumenRestaurante[] }> {
+  yo(): Promise<Perfil & { inspirado: boolean; restaurantes: ResumenRestaurante[] }> {
     return this.llamar('/api/yo');
+  }
+
+  ficha(id: string): Promise<Ficha> {
+    return this.llamar(`/api/restaurantes/${encodeURIComponent(id)}/ficha`);
+  }
+
+  reabrir(id: string): Promise<{ ok: true; cartera: number }> {
+    return this.llamar(`/api/restaurantes/${encodeURIComponent(id)}/reabrir`, {});
   }
 
   crear(nombre: string): Promise<{ id: string; codigo: string }> {
@@ -116,8 +125,37 @@ export class Api {
   }
 }
 
+export type Perfil = { nombre: string; cartera: number; inspiradoHasta: number };
+
+/** Cartel de una parcela de la ciudad. */
+export type Parcela = {
+  id: string;
+  nombre: string;
+  parcela: number;
+  socios: string[];
+  dia: number;
+  reputacion: number;
+  estado: 'abierto' | 'preparando' | 'cerrando' | 'cerrado' | 'quiebra';
+  decoracion: number;
+  ampliado: boolean;
+};
+
+export type Ficha = Parcela & {
+  carta: { id: string; nombre: string; precio: number; bebida: boolean }[];
+  resenas: Resena[];
+  margenCartera: number;
+};
+
+/** A qué sala de cocina se entra: tu restaurante, el de otro a comer o un turno de trabajo. */
+export type Destino =
+  | { tipo: 'socio'; restauranteId: string }
+  | { tipo: 'cliente'; restauranteId: string; pedido: string[] }
+  | { tipo: 'empleado'; trabajoId: string };
+
 export type Bienvenida = {
   yo: string;
+  rol: 'socio' | 'cliente' | 'empleado';
+  perfil: Perfil;
   restaurante: { id: string; nombre: string; codigo: string; socios: string[]; dueno: string };
   instantanea: Instantanea;
 };
@@ -143,15 +181,21 @@ export class Conexion {
     return this.sala?.sessionId ?? '';
   }
 
-  /** Entra en la sala del restaurante; resuelve con la primera bienvenida. */
-  conectar(restauranteId: string): Promise<Bienvenida> {
+  /** Entra en la sala de cocina; resuelve con la primera bienvenida. */
+  conectar(destino: Destino | string): Promise<Bienvenida> {
     const sesion = this.api.sesion;
     if (!sesion) return Promise.reject(new Error('Inicia sesión primero'));
+    const d: Destino = typeof destino === 'string' ? { tipo: 'socio', restauranteId: destino } : destino;
     const cliente = new Client(this.api.url);
+    const unirse =
+      d.tipo === 'socio'
+        ? cliente.joinOrCreate('restaurante', { restauranteId: d.restauranteId, token: sesion.token })
+        : d.tipo === 'cliente'
+          ? cliente.join('restaurante', { restauranteId: d.restauranteId, token: sesion.token, rol: 'cliente', pedido: d.pedido })
+          : cliente.joinOrCreate('trabajo', { trabajoId: d.trabajoId, cuenta: sesion.nombre, token: sesion.token });
     return new Promise((ok, mal) => {
       let primera = true;
-      cliente
-        .joinOrCreate('restaurante', { restauranteId, token: sesion.token })
+      unirse
         .then((sala) => {
           this.sala = sala;
           sala.reconnection.maxRetries = 30;
@@ -168,15 +212,88 @@ export class Conexion {
           sala.onReconnect(() => this.alVuelta());
           sala.onLeave((code) => {
             this.sala = null;
-            if (!this.saliendo) this.alSalir(code === 4000 ? 'El servidor ha cerrado la sala' : 'Se perdió la conexión con el servidor');
+            if (!this.saliendo) {
+              this.alSalir(code === 4001 ? 'El restaurante ha cerrado: sus dueños se han ido' : code === 4000 ? 'El servidor ha cerrado la sala' : 'Se perdió la conexión con el servidor');
+            }
           });
         })
-        .catch((e: Error) => mal(new Error(e.message || 'No se pudo entrar en la sala')));
+        .catch((e: Error) => mal(new Error(traducir(e.message) || 'No se pudo entrar en la sala')));
     });
   }
 
   enviar(i: Intencion): void {
     this.sala?.send('i', i);
+  }
+
+  async salir(): Promise<void> {
+    this.saliendo = true;
+    await this.sala?.leave().catch(() => {});
+    this.sala = null;
+  }
+}
+
+/** Los errores del emparejador de Colyseus vienen en inglés. */
+function traducir(m: string): string {
+  if (/no rooms found/i.test(m)) return 'El restaurante está cerrado ahora';
+  if (/locked|full/i.test(m)) return 'No caben más clientes ahora';
+  return m;
+}
+
+export type Paseante = { id: string; cuenta: string; nombre: string; color: number; x: number; z: number; rumbo: number; andando: boolean };
+export type MensajeChat = { nombre: string; texto: string; t: number };
+export type BienvenidaCiudad = { yo: string; perfil: Perfil; paseantes: Paseante[]; parcelas: Parcela[]; chat: MensajeChat[] };
+
+/** Sala de la ciudad: quién pasea, el estado de las parcelas y el chat de la plaza. */
+export class ConexionCiudad {
+  alBienvenida: (b: BienvenidaCiudad) => void = () => {};
+  alPaseantes: (p: Paseante[]) => void = () => {};
+  alParcelas: (p: Parcela[]) => void = () => {};
+  alChat: (m: MensajeChat) => void = () => {};
+  alCaida: () => void = () => {};
+  alVuelta: () => void = () => {};
+  alSalir: (motivo: string) => void = () => {};
+
+  private sala: Room | null = null;
+  private saliendo = false;
+
+  constructor(private readonly api: Api) {}
+
+  conectar(x?: number, z?: number): Promise<BienvenidaCiudad> {
+    const sesion = this.api.sesion;
+    if (!sesion) return Promise.reject(new Error('Inicia sesión primero'));
+    return new Promise((ok, mal) => {
+      let primera = true;
+      new Client(this.api.url)
+        .joinOrCreate('ciudad', { token: sesion.token, x, z })
+        .then((sala) => {
+          this.sala = sala;
+          sala.reconnection.maxRetries = 30;
+          sala.onMessage('bienvenida', (b: BienvenidaCiudad) => {
+            if (primera) {
+              primera = false;
+              ok(b);
+            } else this.alBienvenida(b);
+          });
+          sala.onMessage('j', (p: Paseante[]) => this.alPaseantes(p));
+          sala.onMessage('p', (p: Parcela[]) => this.alParcelas(p));
+          sala.onMessage('chat', (m: MensajeChat) => this.alChat(m));
+          sala.onDrop(() => this.alCaida());
+          sala.onReconnect(() => this.alVuelta());
+          sala.onLeave(() => {
+            this.sala = null;
+            if (!this.saliendo) this.alSalir('Se perdió la conexión con la ciudad');
+          });
+        })
+        .catch((e: Error) => mal(new Error(traducir(e.message) || 'No se pudo salir a la ciudad')));
+    });
+  }
+
+  mover(x: number, z: number, rumbo: number, andando: boolean): void {
+    this.sala?.send('mover', { x, z, rumbo, andando });
+  }
+
+  chat(texto: string): void {
+    this.sala?.send('chat', { texto });
   }
 
   async salir(): Promise<void> {

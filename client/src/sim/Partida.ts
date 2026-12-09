@@ -62,6 +62,10 @@ export type EstadoPartida = {
   finiquitos?: number;
   /** Mesas y decoración movidas en el modo edición (id → posición). */
   colocacion?: Colocacion;
+  /** Fase 4: reputación de partida tras reabrir (más baja que la inicial). */
+  reputacionBase?: number;
+  /** Veces que se ha reabierto tras una quiebra. */
+  reaperturas?: number;
 };
 
 type Licencia = Balance['licencias'][number];
@@ -88,12 +92,7 @@ export class Partida {
 
   static nueva(balance: Balance, layout: Layout, semilla: number): Partida {
     const p = balance.partida;
-    const inventario: Lote[] = [];
-    const stock = p.stockInicial as Partial<Record<TipoIngrediente, number>>;
-    for (const tipo of TIPOS_INGREDIENTE) {
-      const n = stock[tipo] ?? 0;
-      if (n > 0) inventario.push({ tipo, cantidad: n, caduca: this.caducidad(balance, tipo, 1) });
-    }
+    const inventario = this.stockInicial(balance);
     return new Partida(balance, layout, {
       version: 2,
       semilla,
@@ -114,6 +113,44 @@ export class Partida {
       local: balance.locales[0].id,
       personal: [],
     });
+  }
+
+  private static stockInicial(balance: Balance): Lote[] {
+    const inventario: Lote[] = [];
+    const stock = balance.partida.stockInicial as Partial<Record<TipoIngrediente, number>>;
+    for (const tipo of TIPOS_INGREDIENTE) {
+      const n = stock[tipo] ?? 0;
+      if (n > 0) inventario.push({ tipo, cantidad: n, caduca: this.caducidad(balance, tipo, 1) });
+    }
+    return inventario;
+  }
+
+  /**
+   * Reabrir tras la quiebra (GDD sección 13) con el dinero ganado trabajando.
+   * Se conservan licencias, mejoras, decoración y la colocación; se pierden la
+   * reputación (vuelve a un valor bajo), el personal y el local grande.
+   */
+  reabrir(aporte: number, reputacion: number): void {
+    const e = this.estado;
+    if (!e.quebrado) throw new Error('El restaurante no está en quiebra');
+    const p = this.balance.partida;
+    e.quebrado = false;
+    e.motivoQuiebra = null;
+    e.caja = aporte;
+    e.dia = 1;
+    e.resenas = [];
+    e.reputacionBase = reputacion;
+    e.cierresNegativos = 0;
+    e.comprasPendientes = 0;
+    e.alquilerPrepagadoHasta = p.diasAlquilerPrepagado;
+    e.personal = [];
+    e.finiquitos = 0;
+    e.local = this.balance.locales[0].id;
+    e.historial = [];
+    e.reaperturas = (e.reaperturas ?? 0) + 1;
+    e.menu = e.menu.filter((m) => this.recetaConLicencia(m.recetaId));
+    this.inventario.lotes.splice(0, this.inventario.lotes.length, ...Partida.stockInicial(this.balance));
+    this.jornada = null;
   }
 
   /** Último día útil de algo comprado el día `dia`. */
@@ -144,7 +181,8 @@ export class Partida {
   get reputacion(): number {
     const p = this.balance.partida;
     const ultimas = this.estado.resenas.slice(-p.resenasParaReputacion);
-    const suma = ultimas.reduce((s, r) => s + r.estrellas, 0) + p.reputacionInicial * p.pesoReputacionInicial;
+    const base = this.estado.reputacionBase ?? p.reputacionInicial;
+    const suma = ultimas.reduce((s, r) => s + r.estrellas, 0) + base * p.pesoReputacionInicial;
     return Math.round((suma / (ultimas.length + p.pesoReputacionInicial)) * 100) / 100;
   }
 

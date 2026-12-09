@@ -19,7 +19,9 @@ import { DebugTools, type DebugTuning } from '../systems/DebugTools';
 import { Hud, chipsReceta, estrellas } from '../ui/Hud';
 import { PanelGestion } from '../ui/PanelGestion';
 import { WorldOverlay, barra, colorPaciencia } from '../ui/WorldOverlay';
-import { Api, type Bienvenida, type Conexion, type RespuestaGestion } from '../net/Red';
+import { Api, Conexion, type Bienvenida, type Destino, type RespuestaGestion } from '../net/Red';
+import { CIUDAD } from '../sim/Ciudad';
+import { ModoCiudad } from './ModoCiudad';
 import { aplicarJornada, aplicarPartida } from '../sim/Espejo';
 import type { FaseSala, Instantanea } from '../sim/Sala';
 import { Vestibulo, escapar } from '../ui/Vestibulo';
@@ -30,6 +32,11 @@ type Socio = NonNullable<Instantanea['jugadores']>[number];
 type Red = {
   conexion: Conexion;
   yo: string;
+  /** socio (cocina en su local), cliente (viene a comer) o empleado (turno en un restaurante de bots). */
+  rol: Bienvenida['rol'];
+  /** Fase 4: lo que sabe el cliente jugador de su visita. */
+  visita: NonNullable<Instantanea['visitantes']>[number] | null;
+  pago: { sueldo: number; atendidos: number } | null;
   restaurante: Bienvenida['restaurante'];
   fase: FaseSala;
   socios: Map<string, { datos: Socio; x: number; z: number }>;
@@ -79,6 +86,10 @@ export class Game {
   private readonly api = new Api();
   private readonly vestibulo: Vestibulo;
   private red: Red | null = null;
+  private readonly ciudad: ModoCiudad;
+  /** Dónde se vuelve a la calle al salir de un local (si se entró desde la ciudad). */
+  private regreso: { x: number; z: number } | null = null;
+  private sol!: THREE.DirectionalLight;
   private aspectoActual = '';
   /** Modo edición del local: pieza arrastrada y desde dónde. */
   private editando = false;
@@ -159,8 +170,30 @@ export class Game {
       this.api,
       (c, b) => this.entrarEnEquipo(c, b),
       () => this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null),
+      () => this.irACiudad(),
     );
+    this.ciudad = new ModoCiudad({
+      scene: this.scene,
+      camera: this.camera,
+      cameraRig: this.cameraRig,
+      input: this.input,
+      overlay: this.overlay,
+      audio: this.audio,
+      api: this.api,
+      chef: this.chef,
+      canvas: this.canvas,
+      ajustes: () => ({ velocidad: this.tuning.speed, multiplicadorCorrer: this.tuning.dashMultiplier, aceleracion: this.tuning.acceleration }),
+      avisar: (t, tipo) => this.hud.avisar(t, tipo),
+      entrar: (d, nombre) => this.entrarDesdeCiudad(d, nombre),
+      salir: () => void this.salirDeCiudad(),
+      misRestaurantes: () => {
+        void this.salirDeCiudad(false);
+        this.hud.mostrarInicio(false);
+        void this.vestibulo.abrir();
+      },
+    });
     this.instalarEquipo();
+    this.instalarVisita();
     this.instalarEdicion();
     this.crearEscenaBase();
     this.nuevaPartida();
@@ -304,6 +337,10 @@ export class Game {
 
   private alternarPanel(): void {
     if (this.fase !== 'jugando') return;
+    if (this.red && this.red.rol !== 'socio') {
+      if (this.red.rol === 'empleado') this.hud.avisar('Eres empleado: la gestión es cosa de la casa', 'info');
+      return;
+    }
     if (this.panel.abierto) {
       this.panel.cerrar();
       return;
@@ -352,6 +389,8 @@ export class Game {
 
     this.scene.add(new THREE.HemisphereLight('#fff6e6', '#6c5a48', 1.6));
     const sol = new THREE.DirectionalLight('#fff0d6', 2.4);
+    this.sol = sol;
+    this.scene.add(sol.target);
     sol.position.set(-6, 14, 8);
     sol.castShadow = true;
     sol.shadow.mapSize.set(2048, 2048);
@@ -393,6 +432,16 @@ export class Game {
     const zoom = this.input.consumirZoom();
     if (zoom) this.cameraRig.zoom(zoom);
 
+    if (this.ciudad.activo) {
+      this.mundo.visible = false;
+      this.ciudad.update(dt, this.tiempoVisual, this.reducirMovimiento);
+      this.cameraRig.update(dt, this.ciudad.posicion, this.reducirMovimiento);
+      this.seguirSol(this.ciudad.posicion);
+      this.publicarDiagnostico();
+      return;
+    }
+    this.mundo.visible = true;
+
     if (this.editando) {
       if (this.input.consumirPanel() || this.input.consumirEscape()) this.salirEdicion();
     } else {
@@ -401,7 +450,8 @@ export class Game {
     }
 
     if (this.fase === 'jugando') {
-      if (this.red) this.pasoRed(dt);
+      if (this.red?.rol === 'cliente') this.pasoVisita();
+      else if (this.red) this.pasoRed(dt);
       else this.paso(dt);
     } else {
       this.input.consumirInteractuar();
@@ -409,8 +459,147 @@ export class Game {
     }
 
     this.sincronizarVistas(dt);
-    this.cameraRig.update(dt, this.jugador.posicion, this.reducirMovimiento);
+    const foco = this.red?.rol === 'cliente' && this.red.visita ? this.clientesVista.posicionCabeza(this.red.visita.clienteId, this.tmp)?.setY(0) : null;
+    this.cameraRig.update(dt, foco ?? this.jugador.posicion, this.reducirMovimiento);
+    this.seguirSol(null);
     this.publicarDiagnostico();
+  }
+
+  /** En la ciudad el sol (y su sombra) acompaña al personaje; en el local vuelve a su sitio. */
+  private seguirSol(foco: THREE.Vector3 | null): void {
+    const x = foco?.x ?? 0;
+    const z = foco?.z ?? 0;
+    this.sol.position.set(x - 6, 14, z + 8);
+    this.sol.target.position.set(x, 0, z);
+  }
+
+  // ---------------------------------------------------------------------------
+  // La ciudad (fase 4)
+
+  private async irACiudad(regreso?: { x: number; z: number }): Promise<void> {
+    await this.ciudad.entrar(regreso);
+    this.fase = 'inicio';
+    this.hud.mostrarInicio(false);
+    this.hud.ocultarResumen();
+    this.panel.cerrar();
+    this.salirEdicion();
+    this.overlay.clear();
+    this.canvas.focus();
+  }
+
+  /** Deja la calle; con `alInicio` vuelve a la pantalla de inicio. */
+  private async salirDeCiudad(alInicio = true): Promise<void> {
+    await this.ciudad.dejar();
+    this.mundo.add(this.chef.raiz);
+    if (alInicio) this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null);
+  }
+
+  /** Desde la ficha de un edificio: a tu local, a comer a otro o a un turno de trabajo. */
+  private async entrarDesdeCiudad(destino: Destino, _nombre: string): Promise<void> {
+    const conexion = new Conexion(this.api);
+    const b = await conexion.conectar(destino);
+    const regreso = this.ciudad.regresoDe(destino);
+    await this.salirDeCiudad(false);
+    this.regreso = regreso;
+    this.entrarEnEquipo(conexion, b);
+  }
+
+  /** El cliente jugador no se mueve: mira su mesa y espera (o reseña). */
+  private pasoVisita(): void {
+    this.input.consumirInteractuar();
+    this.input.consumirNumero();
+    this.input.leerMovimiento(this.mov);
+    this.objetivoId = null;
+    this.actualizarVisita();
+  }
+
+  private actualizarVisita(): void {
+    const red = this.red;
+    if (!red || red.rol !== 'cliente') return;
+    const v = red.visita;
+    const c = v ? this.sim.cliente(v.clienteId) : undefined;
+    const textos: Record<string, string> = {
+      cola: 'Esperando mesa',
+      yendoAMesa: 'Vas a tu mesa',
+      pidiendo: 'Esperando a que te tomen nota',
+      esperandoComida: 'Esperando la comida',
+      comiendo: 'Comiendo 😋',
+      esperandoCuenta: 'Esperando la cuenta',
+      saliendo: 'Saliendo',
+    };
+    const estado = v?.terminado ? (v.pagado ? `Has pagado ${v.pagado} €` : 'Te has ido sin comer') : c ? textos[c.fase] ?? '' : 'Entrando…';
+    const el = this.el('#visita-estado');
+    if (el.textContent !== estado) el.textContent = estado;
+    const pedido = v ? v.pedido.map((r) => this.sim.receta(r).nombre).join(' + ') : '';
+    const ep = this.el('#visita-pedido');
+    if (ep.textContent !== pedido) ep.textContent = pedido;
+    const frac = c && !v?.terminado && c.pacienciaMax > 0 ? c.paciencia / c.pacienciaMax : 0;
+    const barra = this.el('#visita-paciencia');
+    barra.style.width = `${(frac * 100).toFixed(0)}%`;
+    barra.style.background = colorPaciencia(frac);
+    // Al terminar: reseñar (o volver a la calle si ya está hecha).
+    const pantalla = this.el('#pantalla-resena');
+    if (v?.terminado && pantalla.hidden && pantalla.dataset.cliente !== String(v.clienteId)) this.mostrarResena(v);
+  }
+
+  private mostrarResena(v: NonNullable<Red['visita']>): void {
+    const pantalla = this.el('#pantalla-resena');
+    pantalla.dataset.cliente = String(v.clienteId);
+    const p = v.pendiente;
+    const cuerpo = this.el('#resena-cuerpo');
+    if (!p) {
+      this.el('#resena-titulo').textContent = '¡Gracias por la visita!';
+      cuerpo.innerHTML = `<p class="equipo-nota">${v.pagado ? `Has pagado ${v.pagado} € y vas <b>inspirado</b>: cocinarás más rápido un rato.` : 'Te has ido sin comer.'}</p>
+        <button type="button" class="boton-principal" data-resena="salir">Volver a la calle</button>`;
+    } else {
+      this.el('#resena-titulo').textContent = '¿Qué tal la comida?';
+      const botones = [1, 2, 3, 4, 5]
+        .map((n) => `<button type="button" class="estrella-boton" data-resena="${n}" ${n < p.minimo ? 'disabled' : ''} aria-label="${n} estrellas">${'★'.repeat(n)}</button>`)
+        .join('');
+      cuerpo.innerHTML = `
+        <div class="botones-estrellas">${botones}</div>
+        ${p.evidencias.length ? `<p class="equipo-nota">Puedes valorar mal: <b>${p.evidencias.map(escapar).join(' · ')}</b>. Quedará junto a tu reseña.</p>` : `<p class="equipo-nota">Te atendieron bien: puedes dejar de ${p.minimo} a 5 estrellas (así nadie se venga con reseñas falsas).</p>`}`;
+    }
+    pantalla.hidden = false;
+  }
+
+  private instalarVisita(): void {
+    this.el('#visita-salir').addEventListener('click', () => this.salirDeEquipo());
+    this.el('#pantalla-resena').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-resena]');
+      if (!b || b.disabled || !this.red) return;
+      if (b.dataset.resena === 'salir') {
+        this.salirDeEquipo();
+        return;
+      }
+      this.red.conexion.enviar({ t: 'resenar', estrellas: Number(b.dataset.resena) });
+      this.audio.tocar('emplatar');
+      this.hud.avisar('Reseña publicada', 'logro');
+      if (this.red.visita) {
+        this.red.visita.pendiente = null;
+        this.mostrarResena(this.red.visita);
+      }
+    });
+  }
+
+  /** Fin de un turno de trabajo: el sueldo y otra vez o a la calle. */
+  private mostrarTurno(pago: { sueldo: number; atendidos: number }): void {
+    const t = CIUDAD.trabajos.find((x) => x.id === this.red?.restaurante.id);
+    this.el('#resumen-sobretitulo').textContent = `Turno en ${t?.nombre ?? 'el restaurante'}`;
+    this.el('#resumen-titulo').textContent = `Has ganado ${pago.sueldo} €`;
+    this.el('#resumen-cuerpo').innerHTML = `
+      <div class="resumen-grid">
+        <div><span>Clientes atendidos</span><strong>${pago.atendidos}</strong></div>
+        <div><span>Sueldo</span><strong>${t ? `${t.salarioBase} € + ${pago.atendidos} × ${t.porCliente} €` : `${pago.sueldo} €`}</strong></div>
+      </div>
+      <p class="equipo-nota">Ya está en tu cartera. Puedes hacer otro turno o volver a la calle.</p>`;
+    const siguiente = this.el('#boton-siguiente');
+    siguiente.hidden = false;
+    siguiente.textContent = 'Otro turno';
+    const volver = this.el('#boton-nueva');
+    volver.hidden = false;
+    volver.textContent = 'Volver a la calle';
+    this.el('#pantalla-resumen').hidden = false;
   }
 
   /** Un paso de juego: entrada → simulación → eventos. */
@@ -473,6 +662,9 @@ export class Game {
     this.red = {
       conexion,
       yo: b.yo,
+      rol: b.rol ?? 'socio',
+      visita: null,
+      pago: null,
       restaurante: b.restaurante,
       fase: 'jugando',
       socios: new Map(),
@@ -491,8 +683,14 @@ export class Game {
     this.panel.remoto = (accion, valor) => this.red?.conexion.enviar({ t: 'gestion', accion, valor });
     conexion.alInstantanea = (x) => this.aplicarInstantanea(x);
     conexion.alEventos = (eventos) => {
+      const rol = this.red?.rol;
       for (const e of eventos) {
         if (e.de && e.de !== this.red?.yo && EVENTOS_PROPIOS.has(e.tipo)) continue;
+        // Quien viene a comer no oye la gestión del local: solo lo suyo.
+        if (rol === 'cliente') {
+          if (e.tipo === 'cobrado' && e.clienteId === this.red?.visita?.clienteId) this.audio.tocar('monedas');
+          continue;
+        }
         this.alEvento(e);
       }
     };
@@ -507,9 +705,21 @@ export class Game {
       this.aplicarInstantanea(nueva.instantanea, true);
     };
     conexion.alSalir = (motivo) => this.salirDeEquipo(motivo);
+    const rol = this.red.rol;
+    document.body.classList.toggle('de-cliente', rol === 'cliente');
+    document.body.classList.toggle('de-empleado', rol === 'empleado');
+    this.chef.raiz.visible = rol !== 'cliente';
+    this.el('#boton-invitar').hidden = rol !== 'socio';
+    this.el('#visita').hidden = rol !== 'cliente';
+    this.el('#visita-lugar').textContent = `De visita en ${b.restaurante.nombre}`;
+    this.el('#pantalla-resena').hidden = true;
+    delete this.el('#pantalla-resena').dataset.cliente;
     this.el('#placa-equipo').hidden = false;
     this.actualizarPlaca();
-    this.hud.avisar(`Estás en ${b.restaurante.nombre}. Código para invitar: ${b.restaurante.codigo}`, 'logro');
+    if (rol === 'socio') this.hud.avisar(`Estás en ${b.restaurante.nombre}. Código para invitar: ${b.restaurante.codigo}`, 'logro');
+    else if (rol === 'empleado') this.hud.avisar(`Turno en ${b.restaurante.nombre}: cocina lo que pidan, el camarero sirve`, 'logro');
+    else this.hud.avisar(`Bienvenido a ${b.restaurante.nombre}: enseguida te atienden`, 'logro');
+    if (rol !== 'cliente' && b.perfil && b.perfil.inspiradoHasta > Date.now()) this.hud.avisar('✨ Vienes inspirado: cortas y friegas más rápido', 'logro');
     this.canvas.focus();
   }
 
@@ -522,10 +732,25 @@ export class Game {
     this.el('#aviso-red').hidden = true;
     this.sociosVista.update([], 0, 0, 0);
     void red.conexion.salir();
+    document.body.classList.remove('de-cliente', 'de-empleado');
+    this.chef.raiz.visible = true;
+    this.el('#visita').hidden = true;
+    this.el('#pantalla-resena').hidden = true;
+    this.el('#boton-invitar').hidden = false;
     this.nuevaPartida();
     this.montarDia(false);
     this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null);
     if (motivo) this.hud.avisar(motivo, 'urgente');
+    // Si se entró desde la calle, se vuelve a la puerta de ese edificio.
+    const regreso = this.regreso;
+    this.regreso = null;
+    if (regreso) {
+      this.hud.mostrarInicio(false);
+      void this.irACiudad(regreso).catch((e: Error) => {
+        this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null);
+        this.hud.avisar(e.message, 'urgente');
+      });
+    }
   }
 
   private marcarCaida(caido: boolean): void {
@@ -553,7 +778,13 @@ export class Game {
     const red = this.red;
     if (!red) return;
     const dentro = [...red.socios.values()].filter((s) => s.datos.conectado).length + 1;
-    this.el('#equipo-info').innerHTML = `<b>${escapar(red.restaurante.nombre)}</b> · código <b>${red.restaurante.codigo}</b> · ${dentro} de 4 dentro`;
+    const nombre = `<b>${escapar(red.restaurante.nombre)}</b>`;
+    this.el('#equipo-info').innerHTML =
+      red.rol === 'cliente'
+        ? `De visita en ${nombre}`
+        : red.rol === 'empleado'
+          ? `Turno en ${nombre}`
+          : `${nombre} · código <b>${red.restaurante.codigo}</b> · ${dentro} de 4 dentro`;
   }
 
   private alGestionRemota(r: RespuestaGestion): void {
@@ -600,6 +831,7 @@ export class Game {
       for (const cuenta of red.socios.keys()) if (!vistos.has(cuenta)) red.socios.delete(cuenta);
       this.actualizarPlaca();
     }
+    if (s.visitantes) red.visita = s.visitantes.find((v) => v.id === red.yo) ?? red.visita;
     if (s.sala) this.aplicarSala(s.sala, completa);
   }
 
@@ -625,7 +857,12 @@ export class Game {
     this.panel.cerrar();
     this.salirEdicion();
     this.input.soltarTodo();
-    if (sala.resumen && sala.stats) {
+    if (red.rol === 'cliente') return;
+    if (sala.pago) {
+      red.pago = sala.pago;
+      this.mostrarTurno(sala.pago);
+      if (antes !== sala.fase) this.audio.tocar('monedas');
+    } else if (sala.resumen && sala.stats) {
       this.ultimoResumen = sala.resumen;
       this.hud.mostrarResumen(sala.resumen, this.partida, sala.stats);
       if (antes !== sala.fase) this.audio.tocar(sala.resumen.quiebra ? 'enfado' : 'monedas');
@@ -1277,6 +1514,7 @@ export class Game {
         (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
       },
       terminarDia: () => this.terminarDia(),
+      ciudadIr: (id: string) => this.ciudad.teleport(id),
       pantalla: (x: number, z: number) => {
         const v = new THREE.Vector3(x, 0, z).project(this.camera);
         const r = this.canvas.getBoundingClientRect();
@@ -1355,7 +1593,7 @@ export class Game {
         resumen: this.ultimoResumen
           ? { dia: this.ultimoResumen.dia, beneficio: this.ultimoResumen.beneficio, cajaFinal: this.ultimoResumen.cajaFinal, quiebra: this.ultimoResumen.quiebra }
           : null,
-        clientes: this.sim.clientes.map((c) => ({ id: c.id, fase: c.fase, mesa: c.mesaId, tipo: c.tipo.id, pedido: [...c.pedido] })),
+        clientes: this.sim.clientes.map((c) => ({ id: c.id, fase: c.fase, mesa: c.mesaId, tipo: c.tipo.id, pedido: [...c.pedido], jugador: c.jugador })),
         stats: { ...this.sim.stats },
         resenas: this.sim.resenas.map((r) => r.estrellas),
         estaciones: Object.fromEntries(this.sim.estaciones.map((e) => [e.id, e.objeto ? nombreObjeto(e.objeto) : null])),
@@ -1367,8 +1605,14 @@ export class Game {
         personal: this.sim.plantilla.bots.map((b) => ({ id: b.empleado.id, rol: b.empleado.rol, x: b.x, z: b.z, texto: b.texto, mano: b.mano ? nombreObjeto(b.mano) : null })),
         mesas: this.sim.mesas.length,
         editando: this.editando,
+        ciudad: this.ciudad?.activo ? this.ciudad.diagnostico() : null,
         red: this.red
           ? {
+              rol: this.red.rol,
+              visita: this.red.visita
+                ? { terminado: this.red.visita.terminado, pagado: this.red.visita.pagado, pendiente: this.red.visita.pendiente?.minimo ?? null, fase: this.sim.cliente(this.red.visita.clienteId)?.fase ?? null }
+                : null,
+              pago: this.red.pago,
               yo: this.red.yo,
               restaurante: this.red.restaurante.id,
               codigo: this.red.restaurante.codigo,

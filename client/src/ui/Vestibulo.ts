@@ -17,6 +17,8 @@ export class Vestibulo {
     readonly api: Api,
     private readonly alEntrar: (c: Conexion, b: Bienvenida) => void,
     private readonly alVolver: () => void,
+    /** Salir a la ciudad (fase 4). */
+    private readonly alCiudad: () => Promise<void> = async () => {},
   ) {
     this.el('#equipo-volver').addEventListener('click', () => {
       this.cerrar();
@@ -30,9 +32,10 @@ export class Vestibulo {
       void this.enviar(f.dataset.form!, boton?.value ?? '', datos);
     });
     this.raiz.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-entrar], [data-salir-cuenta]');
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-entrar], [data-salir-cuenta], [data-ciudad]');
       if (!b || b.disabled) return;
-      if (b.dataset.entrar) void this.entrarEn(b.dataset.entrar);
+      if (b.dataset.ciudad) void this.salirACiudad(b);
+      else if (b.dataset.entrar) void this.entrarEn(b.dataset.entrar);
       else {
         this.api.salir();
         void this.dibujar();
@@ -106,6 +109,7 @@ export class Vestibulo {
       )
       .join('');
     this.cuerpo.innerHTML = `
+      <button type="button" class="boton-principal boton-ciudad" data-ciudad="1">🏙️ Salir a la ciudad <small>pasea, come en otros restaurantes o trabaja un turno</small></button>
       <h3>Tus restaurantes</h3>
       <ul class="lista-menu lista-gestion">${filas || '<li class="vacio">Aún no tienes ninguno: crea uno o únete con un código.</li>'}</ul>
       <div class="formularios-equipo">
@@ -145,6 +149,22 @@ export class Vestibulo {
       if (form === 'unirse' && !this.cuerpo.querySelector('[data-form="unirse"]')) void this.dibujar().then(() => this.mostrarError((e as Error).message));
     } finally {
       this.ocupado = false;
+    }
+  }
+
+  private async salirACiudad(b: HTMLButtonElement): Promise<void> {
+    if (this.ocupado) return;
+    this.ocupado = true;
+    b.disabled = true;
+    this.mostrarError('');
+    try {
+      await this.alCiudad();
+      this.cerrar();
+    } catch (e) {
+      this.mostrarError((e as Error).message);
+    } finally {
+      this.ocupado = false;
+      b.disabled = false;
     }
   }
 

@@ -75,7 +75,7 @@
 
       <section id="pantalla-inicio" class="pantalla">
         <div class="tarjeta">
-          <p class="sobretitulo">Fase 3 · Multijugador cooperativo</p>
+          <p class="sobretitulo">Fase 4 · Ciudad compartida</p>
           <h1>Fogones Online</h1>
           <p class="lema">Tu primer local: compra en el mercado, elige el menú y sus precios, cocina y cobra. Con lo que ganes, compra licencias, contrata personal, mejora la cocina y amplía el local.</p>
           <div class="recetas">
@@ -94,13 +94,13 @@
             <button id="boton-continuar" type="button" class="boton-principal" hidden>Continuar</button>
             <button id="boton-empezar" type="button" class="boton-principal">Abrir el restaurante</button>
           </div>
-          <button id="boton-equipo" type="button" class="boton-equipo" hidden>👥 Jugar en equipo <small>con amigos en tu red o en línea</small></button>
+          <button id="boton-equipo" type="button" class="boton-equipo" hidden>🏙️ Jugar en línea <small>la ciudad, tu equipo y los restaurantes de los demás</small></button>
         </div>
       </section>
 
       <section id="pantalla-equipo" class="pantalla" hidden>
         <div class="tarjeta equipo">
-          <p class="sobretitulo">Jugar en equipo</p>
+          <p class="sobretitulo">Jugar en línea</p>
           <h2 id="equipo-titulo">Entra con tu cuenta</h2>
           <div id="equipo-cuerpo"></div>
           <p id="equipo-error" class="equipo-error" role="alert" hidden></p>
@@ -114,6 +114,47 @@
         <button id="boton-salir-equipo" type="button" class="secundario">Salir</button>
       </div>
       <div id="aviso-red" class="aviso-red" hidden>Se ha cortado la conexión. Reconectando…</div>
+
+      <!-- Fase 4: la ciudad -->
+      <section id="hud-ciudad" class="hud-ciudad" hidden>
+        <div class="placa placa-perfil">
+          <span class="placa-titulo" id="ciudad-nombre">En la ciudad</span>
+          <strong id="ciudad-cartera">0 €</strong>
+          <small id="ciudad-inspirado" hidden>✨ Inspirado</small>
+        </div>
+        <button id="ciudad-mapa" type="button" class="boton-gestion">Mapa <kbd>M</kbd></button>
+        <button id="ciudad-salir" type="button" class="boton-gestion secundario">Salir</button>
+      </section>
+      <div id="pista-ciudad" class="pista-ciudad" hidden></div>
+      <section id="chat" class="chat" hidden aria-label="Chat de la plaza">
+        <ul id="chat-lista"></ul>
+        <form id="chat-form" autocomplete="off">
+          <input id="chat-texto" maxlength="80" placeholder="Escribe en la plaza… (Intro)" aria-label="Mensaje" />
+        </form>
+      </section>
+      <section id="pantalla-ficha" class="pantalla" hidden>
+        <div class="tarjeta ficha" role="dialog" aria-labelledby="ficha-titulo">
+          <p class="sobretitulo" id="ficha-sobretitulo">Restaurante</p>
+          <h2 id="ficha-titulo">—</h2>
+          <div id="ficha-cuerpo"></div>
+          <p id="ficha-error" class="equipo-error" role="alert" hidden></p>
+          <button id="ficha-cerrar" type="button" class="boton-texto">Cerrar <kbd>Esc</kbd></button>
+        </div>
+      </section>
+      <section id="visita" class="visita" hidden aria-live="polite">
+        <span class="placa-titulo" id="visita-lugar">De visita</span>
+        <strong id="visita-estado">Entrando…</strong>
+        <span id="visita-pedido"></span>
+        <div class="reloj-barra"><i id="visita-paciencia"></i></div>
+        <button id="visita-salir" type="button" class="secundario">Irme</button>
+      </section>
+      <section id="pantalla-resena" class="pantalla" hidden>
+        <div class="tarjeta resena" role="dialog" aria-labelledby="resena-titulo">
+          <p class="sobretitulo">Tu reseña</p>
+          <h2 id="resena-titulo">¿Qué tal la comida?</h2>
+          <div id="resena-cuerpo"></div>
+        </div>
+      </section>
 
       <section id="pantalla-resumen" class="pantalla" hidden>
         <div class="tarjeta">

@@ -2,16 +2,21 @@ import { existsSync } from 'node:fs';
 import { Server, WebSocketTransport, matchMaker } from 'colyseus';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { Almacen, ErrorJuego, MAX_SOCIOS } from './Almacen';
-import { partidaNueva } from './juego';
+import { CIUDAD, cargarPartida, partidaNueva } from './juego';
+import { fichaPublica } from './publico';
+import { SalaCiudad } from './SalaCiudad';
+import { SalaJuego } from './SalaJuego';
 import { SalaRestaurante } from './SalaRestaurante';
+import { SalaTrabajo } from './SalaTrabajo';
 
 /** Juego compilado, API de cuentas y restaurantes y salas Colyseus en un solo puerto. */
 export type OpcionesServidor = { port: number; host: string; dataDir: string; clientDir: string };
 
 /** Arranca el servidor (juego, API y salas) y lo devuelve ya escuchando. */
 export async function crearServidor(o: OpcionesServidor): Promise<{ server: Server; almacen: Almacen }> {
-  const almacen = new Almacen(o.dataDir);
-  SalaRestaurante.almacen = almacen;
+  const almacen = new Almacen(o.dataDir, CIUDAD.carteraInicial);
+  SalaJuego.almacen = almacen;
+  SalaCiudad.almacen = almacen;
   const CLIENT_DIR = o.clientDir;
 
   function token(req: Request): string | undefined {
@@ -76,7 +81,43 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
     app.get('/api/estado', ruta(() => ({ ok: true, juego: 'Fogones Online', maxSocios: MAX_SOCIOS }), false));
     app.post('/api/registro', ruta((req) => almacen.registrar(req.body?.nombre, req.body?.contrasena), false));
     app.post('/api/entrar', ruta((req) => almacen.entrar(req.body?.nombre, req.body?.contrasena), false));
-    app.get('/api/yo', ruta(async (_req, cuenta) => ({ nombre: cuenta, restaurantes: await resumenRestaurantes(cuenta!) })));
+    app.get(
+      '/api/yo',
+      ruta(async (_req, cuenta) => {
+        const perfil = almacen.perfil(cuenta!);
+        return { ...perfil, inspirado: perfil.inspiradoHasta > Date.now(), restaurantes: await resumenRestaurantes(cuenta!) };
+      }),
+    );
+    // Fase 4: ficha pública de un restaurante (cartel, carta y reseñas) para verla desde la ciudad.
+    app.get(
+      '/api/restaurantes/:id/ficha',
+      ruta(async (req) => {
+        const f = almacen.restaurante(String(req.params.id));
+        if (!f) throw new ErrorJuego('Ese restaurante no existe');
+        const salas = await matchMaker.query({ name: 'restaurante' });
+        const viva = salas.find((s) => s.metadata?.restauranteId === f.id);
+        return fichaPublica(f, viva?.metadata?.estado as string | undefined);
+      }),
+    );
+    // Reabrir tras la quiebra pagando con la cartera (GDD sección 13).
+    app.post(
+      '/api/restaurantes/:id/reabrir',
+      ruta(async (req, cuenta) => {
+        const f = almacen.restaurante(String(req.params.id));
+        if (!f || !almacen.esSocio(f, cuenta!)) throw new ErrorJuego('No eres socio de ese restaurante');
+        const p = cargarPartida(f.partida);
+        if (!p.estado.quebrado) throw new ErrorJuego('El restaurante no está en quiebra');
+        const salas = await matchMaker.query({ name: 'restaurante' });
+        if (salas.some((s) => s.metadata?.restauranteId === f.id)) throw new ErrorJuego('Sal del restaurante antes de reabrirlo');
+        const { aporte, reputacion } = CIUDAD.reapertura;
+        if (almacen.perfil(cuenta!).cartera < aporte) throw new ErrorJuego(`Hacen falta ${aporte} € en tu cartera: trabaja un turno en la ciudad`);
+        almacen.moverCartera(cuenta!, -aporte);
+        p.reabrir(aporte, reputacion);
+        f.partida = p.serializar();
+        almacen.guardar(f);
+        return { ok: true, cartera: almacen.perfil(cuenta!).cartera };
+      }),
+    );
     app.post(
       '/api/restaurantes',
       ruta((req, cuenta) => {
@@ -108,6 +149,8 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
     greet: false,
   });
   server.define('restaurante', SalaRestaurante).filterBy(['restauranteId']);
+  server.define('trabajo', SalaTrabajo).filterBy(['trabajoId', 'cuenta']);
+  server.define('ciudad', SalaCiudad);
 
   await server.listen(o.port, o.host);
     return { server, almacen };

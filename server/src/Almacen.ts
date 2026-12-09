@@ -7,7 +7,19 @@ import { join } from 'node:path';
  * una red local sin internet). Cada escritura es atómica: fichero temporal y rename.
  */
 
-export type Cuenta = { nombre: string; hash: string; sal: string; creada: string };
+export type Cuenta = {
+  nombre: string;
+  hash: string;
+  sal: string;
+  creada: string;
+  /** Fase 4: dinero propio del jugador (no del restaurante): sueldos y comidas fuera. */
+  cartera?: number;
+  /** Hasta cuándo (ms) va inspirado tras comer en otro restaurante. */
+  inspiradoHasta?: number;
+};
+
+/** Datos públicos y dinero de una cuenta. */
+export type Perfil = { nombre: string; cartera: number; inspiradoHasta: number };
 
 export type FichaRestaurante = {
   id: string;
@@ -19,6 +31,8 @@ export type FichaRestaurante = {
   creado: string;
   /** Estado de la partida (EstadoPartida), tal cual lo serializa Partida. */
   partida: string;
+  /** Fase 4: parcela de la calle en la ciudad. */
+  parcela?: number;
 };
 
 export const MAX_SOCIOS = 4;
@@ -33,7 +47,11 @@ export class Almacen {
   private readonly sesiones: Record<string, { cuenta: string; creada: string }>;
   private readonly restaurantes = new Map<string, FichaRestaurante>();
 
-  constructor(readonly dir: string) {
+  constructor(
+    readonly dir: string,
+    /** Dinero con el que empieza cada cuenta en la cartera. */
+    private readonly carteraInicial = 0,
+  ) {
     mkdirSync(join(dir, 'restaurantes'), { recursive: true });
     this.cuentas = this.leer('cuentas.json', {});
     this.sesiones = this.leer('sesiones.json', {});
@@ -41,6 +59,10 @@ export class Almacen {
       if (!f.endsWith('.json')) continue;
       const r = this.leer<FichaRestaurante | null>(join('restaurantes', f), null);
       if (r) this.restaurantes.set(r.id, r);
+    }
+    // Restaurantes de antes de la fase 4: se les da parcela en la ciudad.
+    for (const r of [...this.restaurantes.values()].sort((a, b) => a.creado.localeCompare(b.creado))) {
+      if (r.parcela === undefined) this.guardar({ ...r, parcela: this.parcelaLibre() });
     }
   }
 
@@ -70,7 +92,13 @@ export class Almacen {
     if (String(contrasena ?? '').length < 4) throw new ErrorJuego('La contraseña debe tener al menos 4 caracteres');
     if (this.cuentas[clave(nombre)]) throw new ErrorJuego('Ese nombre ya está cogido');
     const sal = randomBytes(16).toString('hex');
-    this.cuentas[clave(nombre)] = { nombre, sal, hash: scryptSync(contrasena, sal, 32).toString('hex'), creada: new Date().toISOString() };
+    this.cuentas[clave(nombre)] = {
+      nombre,
+      sal,
+      hash: scryptSync(contrasena, sal, 32).toString('hex'),
+      creada: new Date().toISOString(),
+      cartera: this.carteraInicial,
+    };
     this.escribir('cuentas.json', this.cuentas);
     return { token: this.nuevaSesion(nombre), nombre };
   }
@@ -94,8 +122,45 @@ export class Almacen {
     return (token && this.sesiones[token]?.cuenta) || null;
   }
 
+  perfil(cuenta: string): Perfil {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c) throw new ErrorJuego('Cuenta desconocida');
+    return { nombre: c.nombre, cartera: c.cartera ?? this.carteraInicial, inspiradoHasta: c.inspiradoHasta ?? 0 };
+  }
+
+  /** Suma (o resta) dinero a la cartera de una cuenta. Nunca baja de 0. */
+  moverCartera(cuenta: string, importe: number): number {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c || !Number.isFinite(importe)) return 0;
+    c.cartera = Math.max(0, Math.round(((c.cartera ?? this.carteraInicial) + importe) * 100) / 100);
+    this.escribir('cuentas.json', this.cuentas);
+    return c.cartera;
+  }
+
+  inspirar(cuenta: string, minutos: number): void {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c) return;
+    c.inspiradoHasta = Date.now() + minutos * 60_000;
+    this.escribir('cuentas.json', this.cuentas);
+  }
+
+  inspirado(cuenta: string): boolean {
+    return (this.cuentas[clave(cuenta)]?.inspiradoHasta ?? 0) > Date.now();
+  }
+
   // ---------------------------------------------------------------------------
   // Restaurantes
+
+  todos(): FichaRestaurante[] {
+    return [...this.restaurantes.values()];
+  }
+
+  private parcelaLibre(): number {
+    const usadas = new Set([...this.restaurantes.values()].map((r) => r.parcela));
+    let i = 0;
+    while (usadas.has(i)) i += 1;
+    return i;
+  }
 
   restaurante(id: string): FichaRestaurante | undefined {
     return this.restaurantes.get(id);
@@ -123,6 +188,7 @@ export class Almacen {
       codigo: this.codigoNuevo(),
       creado: new Date().toISOString(),
       partida,
+      parcela: this.parcelaLibre(),
     };
     this.guardar(r);
     return r;

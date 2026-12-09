@@ -1,0 +1,74 @@
+{
+  "_nota": "Fase 4 · Ciudad compartida (GDD sección 12). Valores de equilibrio y plano de la ciudad.",
+  "hz": 10,
+  "carteraInicial": 40,
+  "reapertura": {
+    "_nota": "GDD sección 13: reabrir cuesta la mitad del capital inicial si se conserva el equipo. La reputación vuelve a un valor bajo.",
+    "aporte": 40,
+    "reputacion": 2.5
+  },
+  "inspiracion": {
+    "_nota": "Comer en otro restaurante inspira al chef: corta, friega y apaga más rápido durante un rato.",
+    "minutos": 20,
+    "ritmo": 1.15
+  },
+  "visita": {
+    "margenCartera": 1.4
+  },
+  "chat": {
+    "maxCaracteres": 80,
+    "segundosEntreMensajes": 1,
+    "historial": 20
+  },
+  "trabajos": [
+    {
+      "id": "granHotel",
+      "nombre": "Gran Hotel",
+      "descripcion": "Cocina de hotel con camarero y friegaplatos. Sueldo fijo y sin riesgo.",
+      "salarioBase": 30,
+      "porCliente": 3,
+      "segundosPreparacion": 30,
+      "segundosServicio": 150,
+      "licencias": ["basicos", "refrescos", "pasta"],
+      "menu": ["ensalada", "sandwich", "espaguetis", "refresco"],
+      "personal": ["camarero", "friegaplatos"],
+      "reputacion": 4,
+      "x": -16,
+      "lado": -1,
+      "ancho": 12,
+      "fondo": 9,
+      "color": "#c9b48a",
+      "tejado": "#7a3b2e"
+    },
+    {
+      "id": "laCadena",
+      "nombre": "La Cadena",
+      "descripcion": "Comida rápida a destajo: menos fijo y más por cliente.",
+      "salarioBase": 15,
+      "porCliente": 5,
+      "segundosPreparacion": 30,
+      "segundosServicio": 150,
+      "licencias": ["basicos", "rapida", "refrescos"],
+      "menu": ["hamburguesa", "papasFritas", "refresco"],
+      "personal": ["camarero"],
+      "reputacion": 3.5,
+      "x": -16,
+      "lado": 1,
+      "ancho": 10,
+      "fondo": 8,
+      "color": "#e8c547",
+      "tejado": "#c23b3b"
+    }
+  ],
+  "mapa": {
+    "_nota": "Calle principal a lo largo de x. Las parcelas de los jugadores se alinean a los dos lados y la ciudad crece hacia +x.",
+    "inicio": { "x": -9, "z": 1.5 },
+    "minX": -24,
+    "mitadCalle": 5.2,
+    "fachada": 5.6,
+    "parcela": { "inicioX": 2, "separacion": 11, "ancho": 9, "fondo": 8 },
+    "parcelasMinimas": 6,
+    "fuente": { "x": -9, "z": 0, "radio": 1.3 },
+    "alcancePuerta": 2.2
+  }
+}

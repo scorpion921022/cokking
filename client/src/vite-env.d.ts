@@ -47,7 +47,20 @@ interface ThreeGameDiagnostics {
     personal: { id: string; rol: string; x: number; z: number; texto: string; mano: string | null }[];
     mesas: number;
     editando: boolean;
+    ciudad: {
+      yo: string;
+      cartera: number | null;
+      objetivo: string | null;
+      ficha: string | null;
+      x: number;
+      z: number;
+      parcelas: { id: string; nombre: string; estado: string; parcela: number }[];
+      paseantes: string[];
+    } | null;
     red: {
+      rol: string;
+      visita: { terminado: boolean; pagado: number; pendiente: number | null; fase: string | null } | null;
+      pago: { sueldo: number; atendidos: number } | null;
       yo: string;
       restaurante: string;
       codigo: string;
@@ -72,6 +85,8 @@ interface ThreeGameTestHooks {
   hideDebugUi(hidden: boolean): void | Promise<void>;
   /** Solo pruebas: coloca al chef frente a una estación o mesa. */
   teleportFrente?(id: string): void;
+  /** Solo pruebas: en la ciudad, ir a la puerta de un edificio (id de restaurante o trabajo:id). */
+  ciudadIr?(id: string): void;
   /** Solo pruebas: hace entrar a un cliente con una receta concreta. */
   crearCliente?(recetas: string | string[], tipo?: string): { id: number; mesaId: string | null };
   /** Solo pruebas: termina el servicio y la gracia y muestra el cierre. */

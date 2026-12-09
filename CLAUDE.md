@@ -19,7 +19,8 @@ Hay 108 skills en `.claude/skills/` (ver `.claude/skills-licenses/README.md`). �
 ## Comandos (en `client/`)
 - `npm run dev` · `npm run test:sim` · `npm run build` · `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`
 - Las reglas viven en `src/sim` (sin Three.js) y tienen pruebas en `src/sim/Restaurant.test.ts`; cualquier cambio de reglas va con su prueba.
-- Estado actual: fase 3 (multijugador cooperativo: cuentas, restaurantes con código de invitación, hasta 4 socios, sala autoritativa a 20 Hz, reconexión) terminada. Siguiente: fase 4 según el GDD.
+- Estado actual: fase 4 (ciudad compartida: sala `ciudad` a 10 Hz, parcelas con cartel, ficha pública, comer como cliente jugador, reseñas con evidencia, restaurantes de bots para trabajar, cartera, reabrir tras quiebra) terminada. Siguiente: fase 5 según el GDD.
+- Ciudad: reglas en `src/sim/Ciudad.ts` (+ `config/ciudad.json`, pruebas en `Ciudad.test.ts`), vista `src/render/CiudadVista.ts`, control `src/game/ModoCiudad.ts`; salas del servidor `SalaCiudad`, `SalaRestaurante` (socios y visitantes) y `SalaTrabajo`. La e2e es `tests/ciudad.spec.ts`.
 - Multijugador: `src/sim/Sala.ts` (sala sin red, probada en `Sala.test.ts`), `src/sim/Espejo.ts` (cliente espejo), `src/net/Red.ts`; servidor en `server/` (`npm test`, `npm start`). La e2e `tests/equipo.spec.ts` levanta un servidor de pruebas en el puerto 2568.
 - El personal bot vive en `src/sim/Personal.ts` y actúa con las mismas llamadas que el chef (`Restaurant.como(actor, ...)`).
 - Para pruebas en navegador sin tocar la partida guardada, abre la página con `?pruebas`; los hooks están en `window.__THREE_GAME_TEST_HOOKS__` (setState: inicio, preparacion, active-play, servicio, gestion, menu, licencias, personal, local, edicion, complete).

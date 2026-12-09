@@ -21,6 +21,8 @@ export class CameraRig {
   private escala = 1;
   /** Plano general fijo de todo el local (modo edición). */
   vistaGeneral = false;
+  /** En la ciudad la cámara sigue al personaje del todo y va algo más alejada (GDD sección 4). */
+  enCiudad = false;
 
   constructor(private readonly camara: THREE.PerspectiveCamera) {}
 
@@ -66,13 +68,14 @@ export class CameraRig {
 
   private get distanciaObjetivo(): number {
     if (this.vistaGeneral) return ZOOMS[ZOOMS.length - 1] * this.escala;
+    if (this.enCiudad) return ZOOMS[this.zoomIndice] * 1.25;
     // Los zooms cercanos no cambian; el más alejado abarca el local entero.
     return this.zoomIndice === ZOOMS.length - 1 ? ZOOMS[this.zoomIndice] * this.escala : ZOOMS[this.zoomIndice];
   }
 
   private calcularFoco(objetivo: THREE.Vector3): void {
     // Con zoom cercano sigue más al chef; alejado, encuadra todo el local.
-    const seguir = this.vistaGeneral ? 0 : [0.75, this.escala > 1 ? 0.6 : 0.45, 0.15][this.zoomIndice];
+    const seguir = this.enCiudad ? 1 : this.vistaGeneral ? 0 : [0.75, this.escala > 1 ? 0.6 : 0.45, 0.15][this.zoomIndice];
     this.focoObjetivo.copy(this.centroLocal).lerp(objetivo, seguir);
     this.focoObjetivo.y = 0.6;
   }
