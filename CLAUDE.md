@@ -1,0 +1,21 @@
+# Fogones Online (repo `cokking`)
+
+Juego web de restaurante multijugador: cocina en tiempo real + tycoon + ciudad compartida.
+Documento de diseño completo: `docs/GDD-Fogones-Online.pdf`. Es la fuente de verdad para mecánicas, economía y la hoja de ruta por fases.
+
+## Stack
+- Cliente: Three.js (3D low-poly, cámara isométrica ~45°) + TypeScript + Vite.
+- Servidor (desde la fase 3): Node.js + Colyseus, servidor autoritativo; PostgreSQL + Redis.
+- Valores de equilibrio (precios, tiempos, paciencia, salarios) en archivos JSON de configuración, nunca hardcodeados.
+
+## Skills
+Hay 108 skills en `.claude/skills/` (ver `.claude/skills-licenses/README.md`). Úsalas:
+- Empieza por `threejs-game-director` para planificar y repartir el trabajo en las demás.
+- Cocina y bucle de juego: `build-game-cooking`, `threejs-gameplay-systems`, `threejs-game`.
+- Cámara y personaje: `build-game-camera-controls`, `build-isometric-arpg`, `character-*`.
+- UI/HUD: `threejs-game-ui-designer`, `design-glass-game-hud`.
+- Rendimiento, pruebas y lanzamiento: `optimize-threejs-games`, `threejs-performance`, `test-playable-web-games`, `threejs-qa-release`, `ship-web-games`, `build-mobile-threejs-games`.
+
+## Convenciones
+- Textos del juego y documentación en español.
+- Se construye por fases jugables (sección 17 del GDD): no se pasa a la siguiente sin probar la anterior.
