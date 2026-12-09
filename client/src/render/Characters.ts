@@ -123,6 +123,8 @@ const ROPA_ROL: Record<string, (color: string) => RopaChef> = {
   cocinero: (c) => ({ camisa: '#ffffff', delantal: '#f4f1ea', gorro: true, pañuelo: c }),
   ayudante: (c) => ({ camisa: '#f4f1ea', delantal: c, gorro: true, pañuelo: '#3d6b4f' }),
   friegaplatos: (c) => ({ camisa: '#9fb7c9', delantal: '#2f6fa8', gorro: false, pañuelo: c }),
+  /** Otro socio en una partida en equipo: chef como tú, con su color en el delantal. */
+  socio: (c) => ({ camisa: '#ffffff', delantal: c, gorro: true, pañuelo: c }),
 };
 
 type BotVisible = {

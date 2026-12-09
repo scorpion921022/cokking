@@ -47,6 +47,14 @@ interface ThreeGameDiagnostics {
     personal: { id: string; rol: string; x: number; z: number; texto: string; mano: string | null }[];
     mesas: number;
     editando: boolean;
+    red: {
+      yo: string;
+      restaurante: string;
+      codigo: string;
+      fase: string;
+      caido: boolean;
+      socios: { nombre: string; x: number; z: number; mano: string | null; conectado: boolean }[];
+    } | null;
     piezas: { id: string; x: number; z: number; movible: boolean }[];
   };
 }

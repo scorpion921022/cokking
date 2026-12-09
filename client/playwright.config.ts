@@ -22,14 +22,24 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: {
-    command: 'npm run dev',
-    url: 'http://127.0.0.1:5188',
-    // Reuse a dev server that is already running for the canvas inspector;
-    // CI always starts a fresh one.
-    reuseExistingServer: !process.env.CI,
-    timeout: 20_000,
-  },
+  webServer: [
+    {
+      command: 'npm run dev',
+      url: 'http://127.0.0.1:5188',
+      // Reuse a dev server that is already running for the canvas inspector;
+      // CI always starts a fresh one.
+      reuseExistingServer: !process.env.CI,
+      timeout: 20_000,
+    },
+    {
+      // Servidor de juego para las pruebas en equipo (fase 3): puerto y datos propios,
+      // borrados en cada arranque, para no tocar el servidor de verdad.
+      command: 'cd ../server && rm -rf datos-pruebas && PORT=2568 HOST=127.0.0.1 DATA_DIR=datos-pruebas npx tsx src/index.ts',
+      url: 'http://127.0.0.1:2568/api/estado',
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+  ],
   projects: [
     {
       name: 'desktop-chrome',

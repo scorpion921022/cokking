@@ -11,9 +11,10 @@
     "verify:visual": "playwright test tests/visual.spec.ts",
     "inspect:canvas": "node scripts/inspect-threejs-canvas.mjs",
     "test:sim": "vitest run src",
-    "lan": "vite build && vite preview --host 0.0.0.0 --port 5188"
+    "lan": "vite build && npm --prefix ../server start"
   },
   "dependencies": {
+    "@colyseus/sdk": "^0.18.10",
     "lil-gui": "^0.21.0",
     "three": "^0.184.0"
   },

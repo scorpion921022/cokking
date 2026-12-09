@@ -1514,3 +1514,185 @@ kbd {
 .edicion[hidden] {
   display: none;
 }
+
+/* ------------------------------------------------------------ Jugar en equipo (fase 3) */
+
+.boton-equipo {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 11px 16px;
+  border: 2px dashed #c9b89a;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.boton-equipo small {
+  color: #6b7780;
+  font-weight: 600;
+}
+
+.boton-equipo:hover,
+.boton-equipo:focus-visible {
+  border-color: var(--acento);
+}
+
+.boton-equipo[hidden],
+.placa-equipo[hidden],
+.aviso-red[hidden],
+.equipo-error[hidden] {
+  display: none;
+}
+
+.tarjeta.equipo {
+  width: min(600px, 100%);
+}
+
+.form-equipo {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.form-equipo label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.form-equipo input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 2px solid #d8cdb9;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--tinta);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.form-equipo input:focus {
+  border-color: var(--acento);
+  outline: none;
+}
+
+.fila-botones {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.formularios-equipo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.formularios-equipo .boton-principal {
+  padding: 10px 14px;
+  font-size: 0.95rem;
+}
+
+@media (max-width: 560px) {
+  .formularios-equipo {
+    grid-template-columns: 1fr;
+  }
+}
+
+.equipo-nota {
+  margin: 10px 0 0;
+  color: #5c6870;
+  font-size: 0.82rem;
+}
+
+.equipo-error {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fde3df;
+  color: #9a2a1f;
+  font-weight: 700;
+}
+
+.boton-texto {
+  margin-top: 12px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: #4a5d8a;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.equipo-nota .boton-texto {
+  margin: 0 0 0 6px;
+}
+
+.placa-equipo {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top));
+  right: calc(14px + env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.92);
+  box-shadow: var(--sombra);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.placa-equipo button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--acento);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.placa-equipo button.secundario {
+  background: #6b7780;
+}
+
+.aviso-red {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: var(--rojo);
+  color: #fff;
+  font-weight: 800;
+  transform: translateX(-50%);
+  animation: parpadeo 1s ease-in-out infinite alternate;
+}
+
+.burbuja.socio .nombre-empleado {
+  color: var(--c, #4a5d8a);
+}
+
+body.editando .placa-equipo {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .placa-equipo {
+    top: calc(124px + env(safe-area-inset-top));
+    font-size: 0.72rem;
+  }
+}

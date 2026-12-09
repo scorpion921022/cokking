@@ -70,7 +70,7 @@ export type ContextoJornada = {
 };
 
 /** Quien tiene las manos: el jugador o un empleado bot. */
-export type Actor = { mano: Objeto | null; bot?: boolean };
+export type Actor = { mano: Objeto | null; bot?: boolean; /** Jugador en línea (sesión) que actúa. */ id?: string };
 
 export type Estadisticas = {
   atendidos: number;
@@ -102,6 +102,8 @@ export class Restaurant {
   readonly mesas: Mesa[] = [];
   readonly plantilla: Plantilla;
   readonly jugador: Actor = { mano: null };
+  /** Otros jugadores humanos del local (multijugador): sus manos también cuentan. */
+  otrosActores: Actor[] = [];
   /** Posición de los jugadores en el local (la pone la vista): los empleados les ceden el paso. */
   jugadores: { x: number; z: number }[] = [];
   /** Actor de la acción en curso (el jugador salvo cuando actúa un bot). */
@@ -1070,6 +1072,7 @@ export class Restaurant {
       else if (o.clase === 'plato') lista.push(...o.contenido);
     };
     meter(this.jugador.mano);
+    for (const a of this.otrosActores) meter(a.mano);
     for (const b of this.plantilla.bots) meter(b.mano);
     for (const e of this.estaciones) meter(e.objeto);
     return lista;
@@ -1091,7 +1094,7 @@ export class Restaurant {
 
   emitir(evento: EventoJuego): void {
     if (this.actor.bot && Restaurant.EVENTOS_DEL_ACTOR.has(evento.tipo)) return;
-    this.eventos.push(evento);
+    this.eventos.push(this.actor.id ? { ...evento, de: this.actor.id } : evento);
   }
 }
 

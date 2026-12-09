@@ -5,7 +5,7 @@ Documento de diseño completo: `docs/GDD-Fogones-Online.pdf`. Es la fuente de ve
 
 ## Stack
 - Cliente: Three.js (3D low-poly, cámara isométrica ~45°) + TypeScript + Vite.
-- Servidor (desde la fase 3): Node.js + Colyseus, servidor autoritativo; PostgreSQL + Redis.
+- Servidor (`server/`, desde la fase 3): Node.js + Colyseus 0.18 + express, servidor autoritativo que importa las reglas de `client/src/sim` con `tsx`. Persistencia en ficheros JSON (no PostgreSQL + Redis: ver requisito LAN).
 - Valores de equilibrio (precios, tiempos, paciencia, salarios) en archivos JSON de configuración, nunca hardcodeados.
 
 ## Skills
@@ -19,7 +19,8 @@ Hay 108 skills en `.claude/skills/` (ver `.claude/skills-licenses/README.md`). �
 ## Comandos (en `client/`)
 - `npm run dev` · `npm run test:sim` · `npm run build` · `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`
 - Las reglas viven en `src/sim` (sin Three.js) y tienen pruebas en `src/sim/Restaurant.test.ts`; cualquier cambio de reglas va con su prueba.
-- Estado actual: fase 2 (gestión: licencias, bebidas, personal bot con cocinero, mejoras, ambiente, ampliación y modo edición del local) terminada. Siguiente: fase 3 (multijugador cooperativo) según el GDD.
+- Estado actual: fase 3 (multijugador cooperativo: cuentas, restaurantes con código de invitación, hasta 4 socios, sala autoritativa a 20 Hz, reconexión) terminada. Siguiente: fase 4 según el GDD.
+- Multijugador: `src/sim/Sala.ts` (sala sin red, probada en `Sala.test.ts`), `src/sim/Espejo.ts` (cliente espejo), `src/net/Red.ts`; servidor en `server/` (`npm test`, `npm start`). La e2e `tests/equipo.spec.ts` levanta un servidor de pruebas en el puerto 2568.
 - El personal bot vive en `src/sim/Personal.ts` y actúa con las mismas llamadas que el chef (`Restaurant.como(actor, ...)`).
 - Para pruebas en navegador sin tocar la partida guardada, abre la página con `?pruebas`; los hooks están en `window.__THREE_GAME_TEST_HOOKS__` (setState: inicio, preparacion, active-play, servicio, gestion, menu, licencias, personal, local, edicion, complete).
 
@@ -28,7 +29,7 @@ El juego debe poder jugarse en la red local del usuario con Node y **sin acceso 
 - Nada de CDN, fuentes web, analítica ni servicios externos en tiempo de ejecución; todo se sirve desde el propio servidor Node (las fuentes caen a las del sistema).
 - Fase 3 en adelante: un único proceso Node en la LAN que sirve el cliente compilado y el servidor de juego (Colyseus/WebSocket) en el mismo puerto, escuchando en `0.0.0.0`; los jugadores entran con `http://IP-del-servidor:puerto`.
 - Persistencia local en disco (SQLite o ficheros JSON) en lugar de PostgreSQL + Redis del GDD, salvo que el usuario diga otra cosa; sin cuentas externas (login simple por nombre en la LAN).
-- `npm install` se hace una vez con internet; después todo funciona sin conexión. Hoy, `npm run lan` en `client/` ya sirve el juego a la red local.
+- `npm install` se hace una vez con internet (en `client/` y `server/`); después todo funciona sin conexión. `npm run lan` en `server/` compila el cliente y sirve juego + multijugador en el puerto 2567.
 
 ## Convenciones
 - Textos del juego y documentación en español.

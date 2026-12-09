@@ -1,0 +1,158 @@
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * Persistencia en disco con ficheros JSON (sin servicios externos: funciona en
+ * una red local sin internet). Cada escritura es atómica: fichero temporal y rename.
+ */
+
+export type Cuenta = { nombre: string; hash: string; sal: string; creada: string };
+
+export type FichaRestaurante = {
+  id: string;
+  nombre: string;
+  dueno: string;
+  /** Cuentas que pueden entrar (incluye al dueño). Máximo 4. */
+  socios: string[];
+  codigo: string;
+  creado: string;
+  /** Estado de la partida (EstadoPartida), tal cual lo serializa Partida. */
+  partida: string;
+};
+
+export const MAX_SOCIOS = 4;
+export const MAX_RESTAURANTES_POR_CUENTA = 3;
+
+function clave(nombre: string): string {
+  return nombre.trim().toLowerCase();
+}
+
+export class Almacen {
+  private readonly cuentas: Record<string, Cuenta>;
+  private readonly sesiones: Record<string, { cuenta: string; creada: string }>;
+  private readonly restaurantes = new Map<string, FichaRestaurante>();
+
+  constructor(readonly dir: string) {
+    mkdirSync(join(dir, 'restaurantes'), { recursive: true });
+    this.cuentas = this.leer('cuentas.json', {});
+    this.sesiones = this.leer('sesiones.json', {});
+    for (const f of readdirSync(join(dir, 'restaurantes'))) {
+      if (!f.endsWith('.json')) continue;
+      const r = this.leer<FichaRestaurante | null>(join('restaurantes', f), null);
+      if (r) this.restaurantes.set(r.id, r);
+    }
+  }
+
+  private leer<T>(fichero: string, porDefecto: T): T {
+    const ruta = join(this.dir, fichero);
+    if (!existsSync(ruta)) return porDefecto;
+    try {
+      return JSON.parse(readFileSync(ruta, 'utf8')) as T;
+    } catch {
+      return porDefecto;
+    }
+  }
+
+  private escribir(fichero: string, datos: unknown): void {
+    const ruta = join(this.dir, fichero);
+    const tmp = `${ruta}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(datos));
+    renameSync(tmp, ruta);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cuentas (nombre + contraseña; la contraseña se guarda con scrypt)
+
+  registrar(nombre: string, contrasena: string): { token: string; nombre: string } {
+    nombre = String(nombre ?? '').trim().replace(/\s+/g, ' ');
+    if (!/^[\p{L}\p{N} _-]{3,16}$/u.test(nombre)) throw new ErrorJuego('El nombre debe tener de 3 a 16 letras o números');
+    if (String(contrasena ?? '').length < 4) throw new ErrorJuego('La contraseña debe tener al menos 4 caracteres');
+    if (this.cuentas[clave(nombre)]) throw new ErrorJuego('Ese nombre ya está cogido');
+    const sal = randomBytes(16).toString('hex');
+    this.cuentas[clave(nombre)] = { nombre, sal, hash: scryptSync(contrasena, sal, 32).toString('hex'), creada: new Date().toISOString() };
+    this.escribir('cuentas.json', this.cuentas);
+    return { token: this.nuevaSesion(nombre), nombre };
+  }
+
+  entrar(nombre: string, contrasena: string): { token: string; nombre: string } {
+    const c = this.cuentas[clave(String(nombre ?? ''))];
+    const hash = c ? scryptSync(String(contrasena ?? ''), c.sal, 32) : null;
+    if (!c || !hash || !timingSafeEqual(hash, Buffer.from(c.hash, 'hex'))) throw new ErrorJuego('Nombre o contraseña incorrectos');
+    return { token: this.nuevaSesion(c.nombre), nombre: c.nombre };
+  }
+
+  private nuevaSesion(nombre: string): string {
+    const token = randomBytes(24).toString('hex');
+    this.sesiones[token] = { cuenta: nombre, creada: new Date().toISOString() };
+    this.escribir('sesiones.json', this.sesiones);
+    return token;
+  }
+
+  /** Nombre de la cuenta de un token, o null. */
+  cuentaDe(token: string | undefined): string | null {
+    return (token && this.sesiones[token]?.cuenta) || null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Restaurantes
+
+  restaurante(id: string): FichaRestaurante | undefined {
+    return this.restaurantes.get(id);
+  }
+
+  deCuenta(cuenta: string): FichaRestaurante[] {
+    return [...this.restaurantes.values()].filter((r) => r.socios.some((s) => clave(s) === clave(cuenta)));
+  }
+
+  esSocio(r: FichaRestaurante, cuenta: string): boolean {
+    return r.socios.some((s) => clave(s) === clave(cuenta));
+  }
+
+  crear(cuenta: string, nombre: string, partida: string): FichaRestaurante {
+    nombre = String(nombre ?? '').trim().replace(/\s+/g, ' ');
+    if (nombre.length < 2 || nombre.length > 28) throw new ErrorJuego('El nombre del restaurante debe tener de 2 a 28 caracteres');
+    if (this.deCuenta(cuenta).filter((r) => clave(r.dueno) === clave(cuenta)).length >= MAX_RESTAURANTES_POR_CUENTA) {
+      throw new ErrorJuego(`Como mucho ${MAX_RESTAURANTES_POR_CUENTA} restaurantes propios por cuenta`);
+    }
+    const r: FichaRestaurante = {
+      id: randomUUID().slice(0, 8),
+      nombre,
+      dueno: cuenta,
+      socios: [cuenta],
+      codigo: this.codigoNuevo(),
+      creado: new Date().toISOString(),
+      partida,
+    };
+    this.guardar(r);
+    return r;
+  }
+
+  /** Entra como socio con el código de invitación. */
+  unirse(cuenta: string, codigo: string): FichaRestaurante {
+    const r = [...this.restaurantes.values()].find((x) => x.codigo === String(codigo ?? '').trim().toUpperCase());
+    if (!r) throw new ErrorJuego('No hay ningún restaurante con ese código');
+    if (this.esSocio(r, cuenta)) return r;
+    if (r.socios.length >= MAX_SOCIOS) throw new ErrorJuego(`Ese equipo ya tiene ${MAX_SOCIOS} socios`);
+    r.socios.push(cuenta);
+    this.guardar(r);
+    return r;
+  }
+
+  guardar(r: FichaRestaurante): void {
+    this.restaurantes.set(r.id, r);
+    this.escribir(join('restaurantes', `${r.id}.json`), r);
+  }
+
+  private codigoNuevo(): string {
+    // Sin letras que se confunden (0/O, 1/I/L).
+    const letras = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    for (;;) {
+      const c = Array.from(randomBytes(6), (b) => letras[b % letras.length]).join('');
+      if (![...this.restaurantes.values()].some((r) => r.codigo === c)) return c;
+    }
+  }
+}
+
+/** Error con un mensaje para mostrar al jugador. */
+export class ErrorJuego extends Error {}

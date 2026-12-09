@@ -253,7 +253,7 @@ export class Partida {
   }
 
   /** Aplica a la jornada en curso lo comprado durante la preparación. */
-  private refrescarJornada(): void {
+  refrescarJornada(): void {
     const j = this.jornada;
     if (!j) return;
     j.ctx.mods = this.modificadores;

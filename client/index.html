@@ -75,7 +75,7 @@
 
       <section id="pantalla-inicio" class="pantalla">
         <div class="tarjeta">
-          <p class="sobretitulo">Fase 2 · Gestión</p>
+          <p class="sobretitulo">Fase 3 · Multijugador cooperativo</p>
           <h1>Fogones Online</h1>
           <p class="lema">Tu primer local: compra en el mercado, elige el menú y sus precios, cocina y cobra. Con lo que ganes, compra licencias, contrata personal, mejora la cocina y amplía el local.</p>
           <div class="recetas">
@@ -94,8 +94,26 @@
             <button id="boton-continuar" type="button" class="boton-principal" hidden>Continuar</button>
             <button id="boton-empezar" type="button" class="boton-principal">Abrir el restaurante</button>
           </div>
+          <button id="boton-equipo" type="button" class="boton-equipo" hidden>👥 Jugar en equipo <small>con amigos en tu red o en línea</small></button>
         </div>
       </section>
+
+      <section id="pantalla-equipo" class="pantalla" hidden>
+        <div class="tarjeta equipo">
+          <p class="sobretitulo">Jugar en equipo</p>
+          <h2 id="equipo-titulo">Entra con tu cuenta</h2>
+          <div id="equipo-cuerpo"></div>
+          <p id="equipo-error" class="equipo-error" role="alert" hidden></p>
+          <button id="equipo-volver" type="button" class="boton-texto">← Volver a jugar solo</button>
+        </div>
+      </section>
+
+      <div id="placa-equipo" class="placa-equipo" hidden>
+        <span id="equipo-info"></span>
+        <button id="boton-invitar" type="button">Invitar</button>
+        <button id="boton-salir-equipo" type="button" class="secundario">Salir</button>
+      </div>
+      <div id="aviso-red" class="aviso-red" hidden>Se ha cortado la conexión. Reconectando…</div>
 
       <section id="pantalla-resumen" class="pantalla" hidden>
         <div class="tarjeta">

@@ -19,6 +19,28 @@ import { DebugTools, type DebugTuning } from '../systems/DebugTools';
 import { Hud, chipsReceta, estrellas } from '../ui/Hud';
 import { PanelGestion } from '../ui/PanelGestion';
 import { WorldOverlay, barra, colorPaciencia } from '../ui/WorldOverlay';
+import { Api, type Bienvenida, type Conexion, type RespuestaGestion } from '../net/Red';
+import { aplicarJornada, aplicarPartida } from '../sim/Espejo';
+import type { FaseSala, Instantanea } from '../sim/Sala';
+import { Vestibulo, escapar } from '../ui/Vestibulo';
+
+type Socio = NonNullable<Instantanea['jugadores']>[number];
+
+/** Estado de una partida en equipo (fase 3). La partida local es un espejo del servidor. */
+type Red = {
+  conexion: Conexion;
+  yo: string;
+  restaurante: Bienvenida['restaurante'];
+  fase: FaseSala;
+  socios: Map<string, { datos: Socio; x: number; z: number }>;
+  envio: number;
+  ultimoMov: string;
+  usando: string | null;
+  caido: boolean;
+};
+
+/** Eventos que solo interesan a quien hizo la acción (los demás no oyen tu cuchillo). */
+const EVENTOS_PROPIOS = new Set(['coger', 'soltar', 'emplatar', 'cortando', 'fregando', 'invalido', 'sinStock', 'platoEquivocado']);
 
 type Fase = 'inicio' | 'jugando' | 'resumen';
 
@@ -53,6 +75,10 @@ export class Game {
   private readonly chef = new ChefView();
   private readonly clientesVista = new CustomersView();
   private readonly personalVista = new StaffView();
+  private readonly sociosVista = new StaffView();
+  private readonly api = new Api();
+  private readonly vestibulo: Vestibulo;
+  private red: Red | null = null;
   private aspectoActual = '';
   /** Modo edición del local: pieza arrastrada y desde dónde. */
   private editando = false;
@@ -95,11 +121,12 @@ export class Game {
       continuar: () => this.empezar(false),
       siguienteDia: () => this.siguienteDia(),
       nuevaPartida: () => {
+        if (this.red) return this.salirDeEquipo();
         this.borrarGuardado();
         this.nuevaPartida();
         this.montarDia(true);
       },
-      abrir: () => this.sim.abrir(),
+      abrir: () => (this.red ? this.red.conexion.enviar({ t: 'abrir' }) : this.sim.abrir()),
       gestion: () => this.alternarPanel(),
       elegir: (i) => this.input.pulsarNumero(i),
     });
@@ -128,6 +155,12 @@ export class Game {
       resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
     });
 
+    this.vestibulo = new Vestibulo(
+      this.api,
+      (c, b) => this.entrarEnEquipo(c, b),
+      () => this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null),
+    );
+    this.instalarEquipo();
     this.instalarEdicion();
     this.crearEscenaBase();
     this.nuevaPartida();
@@ -227,8 +260,8 @@ export class Game {
   }
 
   /** Tras una compra en el panel: si cambia el aspecto del local, se reconstruye conservando al chef. */
-  private actualizarLocal(): void {
-    if (JSON.stringify(this.aspecto()) === this.aspectoActual) return;
+  private actualizarLocal(forzar = false): void {
+    if (!forzar && JSON.stringify(this.aspecto()) === this.aspectoActual) return;
     const p = this.jugador.posicion.clone();
     const o = this.jugador.orientacion;
     this.construirLocal();
@@ -249,6 +282,10 @@ export class Game {
   }
 
   private siguienteDia(): void {
+    if (this.red) {
+      this.red.conexion.enviar({ t: 'siguienteDia' });
+      return;
+    }
     if (this.fase !== 'resumen' || this.partida.estado.quebrado) return;
     this.montarDia(true);
     this.canvas.focus();
@@ -280,7 +317,7 @@ export class Game {
   // Guardado (localStorage; se guarda al cerrar el día y al comprar o cambiar el menú)
 
   private guardarPartida(): void {
-    if (!this.guardar || this.partida.estado.quebrado) return;
+    if (this.red || !this.guardar || this.partida.estado.quebrado) return;
     // A mitad de servicio no se guarda: al recargar se repetiría el día con lo ganado.
     if (this.partida.jornada && this.partida.jornada.fase !== 'preparacion' && !this.partida.jornada.terminada) return;
     try {
@@ -336,6 +373,7 @@ export class Game {
     this.mundo.add(this.chef.raiz);
     this.mundo.add(this.clientesVista.grupo);
     this.mundo.add(this.personalVista.grupo);
+    this.mundo.add(this.sociosVista.grupo);
   }
 
   // ---------------------------------------------------------------------------
@@ -363,7 +401,8 @@ export class Game {
     }
 
     if (this.fase === 'jugando') {
-      this.paso(dt);
+      if (this.red) this.pasoRed(dt);
+      else this.paso(dt);
     } else {
       this.input.consumirInteractuar();
       this.input.leerMovimiento(this.mov);
@@ -403,6 +442,265 @@ export class Game {
     for (const e of this.sim.sacarEventos()) this.alEvento(e);
 
     if (this.sim.terminada && this.fase === 'jugando') this.cerrarDia();
+  }
+
+  // ---------------------------------------------------------------------------
+  // En equipo (fase 3): el servidor manda; aquí se predice el movimiento propio y
+  // se envían intenciones. Todo lo demás llega en las instantáneas.
+
+  private instalarEquipo(): void {
+    const boton = this.el('#boton-equipo');
+    boton.addEventListener('click', () => {
+      if (this.fase !== 'inicio') return;
+      this.hud.mostrarInicio(false);
+      void this.audio.desbloquear();
+      void this.vestibulo.abrir();
+    });
+    this.el('#boton-invitar').addEventListener('click', () => void this.invitar());
+    this.el('#boton-salir-equipo').addEventListener('click', () => this.salirDeEquipo());
+    // Si el juego lo sirve el servidor de Fogones, se puede jugar en equipo.
+    void this.api.disponible().then((hay) => {
+      boton.hidden = !hay;
+      if (hay && this.vestibulo.hayInvitacion && this.fase === 'inicio') {
+        this.hud.mostrarInicio(false);
+        void this.vestibulo.abrir();
+      }
+    });
+  }
+
+  private entrarEnEquipo(conexion: Conexion, b: Bienvenida): void {
+    const s = b.instantanea;
+    this.red = {
+      conexion,
+      yo: b.yo,
+      restaurante: b.restaurante,
+      fase: 'jugando',
+      socios: new Map(),
+      envio: 0,
+      ultimoMov: '',
+      usando: null,
+      caido: false,
+    };
+    this.partida = Partida.nueva(structuredClone(this.balance), this.layout, s.partida?.semilla ?? 1);
+    if (s.partida) aplicarPartida(this.partida, s.partida);
+    this.montarDia(true);
+    this.aplicarInstantanea(s, true);
+    const yo = s.jugadores?.find((j) => j.id === b.yo);
+    if (yo) this.jugador.colocar(yo.x, yo.z, yo.rumbo);
+    this.cameraRig.snap(this.jugador.posicion);
+    this.panel.remoto = (accion, valor) => this.red?.conexion.enviar({ t: 'gestion', accion, valor });
+    conexion.alInstantanea = (x) => this.aplicarInstantanea(x);
+    conexion.alEventos = (eventos) => {
+      for (const e of eventos) {
+        if (e.de && e.de !== this.red?.yo && EVENTOS_PROPIOS.has(e.tipo)) continue;
+        this.alEvento(e);
+      }
+    };
+    conexion.alGestion = (r) => this.alGestionRemota(r);
+    conexion.alCaida = () => this.marcarCaida(true);
+    conexion.alVuelta = () => this.marcarCaida(false);
+    conexion.alBienvenida = (nueva) => {
+      if (!this.red) return;
+      this.red.yo = nueva.yo;
+      this.red.restaurante = nueva.restaurante;
+      this.marcarCaida(false);
+      this.aplicarInstantanea(nueva.instantanea, true);
+    };
+    conexion.alSalir = (motivo) => this.salirDeEquipo(motivo);
+    this.el('#placa-equipo').hidden = false;
+    this.actualizarPlaca();
+    this.hud.avisar(`Estás en ${b.restaurante.nombre}. Código para invitar: ${b.restaurante.codigo}`, 'logro');
+    this.canvas.focus();
+  }
+
+  private salirDeEquipo(motivo?: string): void {
+    const red = this.red;
+    if (!red) return;
+    this.red = null;
+    this.panel.remoto = undefined;
+    this.el('#placa-equipo').hidden = true;
+    this.el('#aviso-red').hidden = true;
+    this.sociosVista.update([], 0, 0, 0);
+    void red.conexion.salir();
+    this.nuevaPartida();
+    this.montarDia(false);
+    this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null);
+    if (motivo) this.hud.avisar(motivo, 'urgente');
+  }
+
+  private marcarCaida(caido: boolean): void {
+    if (!this.red) return;
+    this.red.caido = caido;
+    this.el('#aviso-red').hidden = !caido;
+  }
+
+  private async invitar(): Promise<void> {
+    if (!this.red) return;
+    const codigo = this.red.restaurante.codigo;
+    const params = new URLSearchParams({ codigo });
+    const servidor = new URLSearchParams(location.search).get('servidor');
+    if (servidor) params.set('servidor', servidor);
+    const enlace = `${location.origin}${location.pathname}?${params}`;
+    try {
+      await navigator.clipboard.writeText(enlace);
+      this.hud.avisar(`Enlace copiado. Código: ${codigo}`, 'logro');
+    } catch {
+      this.hud.avisar(`Comparte el código ${codigo} o el enlace ${enlace}`, 'info');
+    }
+  }
+
+  private actualizarPlaca(): void {
+    const red = this.red;
+    if (!red) return;
+    const dentro = [...red.socios.values()].filter((s) => s.datos.conectado).length + 1;
+    this.el('#equipo-info').innerHTML = `<b>${escapar(red.restaurante.nombre)}</b> · código <b>${red.restaurante.codigo}</b> · ${dentro} de 4 dentro`;
+  }
+
+  private alGestionRemota(r: RespuestaGestion): void {
+    if (!r.ok) {
+      this.audio.tocar('error');
+      this.hud.avisar(r.motivo ?? 'No se pudo', 'info');
+      // Una pieza movida que el servidor no acepta vuelve a su sitio.
+      if (r.accion === 'mover') this.actualizarLocal(true);
+      if (this.editando) this.textoEdicion(r.motivo ?? 'No se pudo', true);
+      return;
+    }
+    if (r.mensaje) {
+      this.audio.tocar('monedas');
+      this.hud.avisar(r.mensaje, 'logro');
+    }
+  }
+
+  /** Vuelca una instantánea del servidor en la partida y la jornada espejo. */
+  private aplicarInstantanea(s: Instantanea, completa = false): void {
+    const red = this.red;
+    if (!red) return;
+    if (s.partida) {
+      const otroDia = aplicarPartida(this.partida, s.partida);
+      if (otroDia) {
+        this.partida.jornada = null;
+        this.sim = this.partida.empezarDia();
+        this.actualizarLocal(true);
+      } else this.actualizarLocal();
+      this.panel.refrescar();
+    }
+    aplicarJornada(this.sim, s, red.yo);
+    if (s.jugadores) {
+      const vistos = new Set<string>();
+      for (const j of s.jugadores) {
+        if (j.id === red.yo) {
+          this.trabajando = j.trabajando;
+          continue;
+        }
+        vistos.add(j.cuenta);
+        const previo = red.socios.get(j.cuenta);
+        if (previo) previo.datos = j;
+        else red.socios.set(j.cuenta, { datos: j, x: j.x, z: j.z });
+      }
+      for (const cuenta of red.socios.keys()) if (!vistos.has(cuenta)) red.socios.delete(cuenta);
+      this.actualizarPlaca();
+    }
+    if (s.sala) this.aplicarSala(s.sala, completa);
+  }
+
+  private aplicarSala(sala: NonNullable<Instantanea['sala']>, completa: boolean): void {
+    const red = this.red!;
+    const antes = red.fase;
+    red.fase = sala.fase;
+    if (sala.fase === 'jugando') {
+      if (antes !== 'jugando' || completa) {
+        this.fase = 'jugando';
+        this.hud.ocultarResumen();
+        if (antes !== 'jugando') {
+          this.hud.limpiarAvisos();
+          this.audio.tocar('campana');
+          this.avisosInicioDia();
+        }
+      }
+      return;
+    }
+    // Fin del día (o quiebra): todos ven el mismo resumen; cualquiera puede seguir.
+    if (antes === sala.fase && !completa) return;
+    this.fase = 'resumen';
+    this.panel.cerrar();
+    this.salirEdicion();
+    this.input.soltarTodo();
+    if (sala.resumen && sala.stats) {
+      this.ultimoResumen = sala.resumen;
+      this.hud.mostrarResumen(sala.resumen, this.partida, sala.stats);
+      if (antes !== sala.fase) this.audio.tocar(sala.resumen.quiebra ? 'enfado' : 'monedas');
+    } else if (sala.fase === 'quiebra') {
+      this.salirDeEquipo('Ese restaurante ha quebrado');
+    }
+  }
+
+  /** Paso en equipo: movimiento predicho en local e intenciones al servidor. */
+  private pasoRed(dt: number): void {
+    const red = this.red!;
+    this.input.leerMovimiento(this.mov);
+    this.jugador.circulos = [...this.sim.plantilla.bots, ...red.socios.values()];
+    this.jugador.update(dt, this.mov, this.cameraRig.angulo, this.input.corriendo(), {
+      velocidad: this.tuning.speed,
+      multiplicadorCorrer: this.tuning.dashMultiplier,
+      aceleracion: this.tuning.acceleration,
+    });
+    this.objetivoId = this.buscarObjetivo();
+
+    const enviarMovimiento = (forzar: boolean) => {
+      const p = this.jugador.posicion;
+      const andando = this.jugador.velocidad.length() > 0.2;
+      const m = `${p.x.toFixed(2)}|${p.z.toFixed(2)}|${this.jugador.orientacion.toFixed(2)}|${andando}`;
+      if (m === red.ultimoMov || (!forzar && red.envio > 0)) return;
+      red.ultimoMov = m;
+      red.envio = 1 / 20;
+      red.conexion.enviar({ t: 'mover', x: p.x, z: p.z, rumbo: this.jugador.orientacion, andando });
+    };
+    red.envio = Math.max(0, red.envio - dt);
+    enviarMovimiento(false);
+
+    if (this.input.consumirInteractuar() && this.objetivoId) {
+      enviarMovimiento(true);
+      red.conexion.enviar({ t: 'interactuar', id: this.objetivoId });
+    }
+    const numero = this.input.consumirNumero();
+    const tipoObjetivo = this.objetivoId ? this.sim.estacion(this.objetivoId)?.tipo : undefined;
+    if (numero !== null && this.objetivoId && (tipoObjetivo === 'dispensador' || tipoObjetivo === 'bebidas')) {
+      enviarMovimiento(true);
+      red.conexion.enviar({ t: 'tomarDe', id: this.objetivoId, indice: numero });
+    }
+    const usando = this.input.usando() && this.objetivoId ? this.objetivoId : null;
+    if (usando !== red.usando) {
+      enviarMovimiento(true);
+      red.usando = usando;
+      red.conexion.enviar({ t: 'usar', id: usando });
+    }
+  }
+
+  /** Los otros socios: se suaviza su posición entre instantáneas (20 por segundo). */
+  private actualizarSocios(dt: number): void {
+    const red = this.red;
+    if (!red) return;
+    const k = dt > 0 ? 1 - Math.exp(-14 * dt) : 1;
+    const vista = [...red.socios.entries()].map(([cuenta, s]) => {
+      s.x += (s.datos.x - s.x) * k;
+      s.z += (s.datos.z - s.z) * k;
+      const d = s.datos;
+      return {
+        empleado: { id: cuenta, rol: 'socio', color: d.color },
+        x: s.x,
+        z: s.z,
+        rumbo: d.rumbo - Math.PI,
+        mano: d.mano,
+        andando: d.andando,
+        trabajando: d.trabajando,
+      };
+    });
+    this.sociosVista.update(vista, this.reducirMovimiento ? 0 : dt, this.tiempoVisual, this.tuning.speed);
+    for (const [cuenta, s] of red.socios) {
+      if (!this.sociosVista.posicionCabeza(cuenta, this.tmp)) continue;
+      const html = `<b class="nombre-empleado" style="--c:#${s.datos.color.toString(16).padStart(6, '0')}">${escapar(s.datos.nombre)}</b>${s.datos.conectado ? '' : '<span>Reconectando…</span>'}`;
+      this.overlay.poner(`s-${cuenta}`, this.tmp, this.camera, html, 'burbuja empleado socio');
+    }
   }
 
   private alEvento(e: EventoJuego): void {
@@ -528,6 +826,7 @@ export class Game {
     this.etiquetasEstaciones();
     this.etiquetasClientes();
     this.etiquetasPersonal();
+    this.actualizarSocios(dt);
     if (this.editando) this.etiquetasEdicion();
     this.overlay.end();
     const objetivo = this.fase === 'jugando' && this.objetivoId ? this.sim.estacion(this.objetivoId) ?? null : null;
@@ -663,6 +962,11 @@ export class Game {
   private instalarEdicion(): void {
     this.el('#edicion-listo').addEventListener('click', () => this.salirEdicion());
     this.el('#edicion-restablecer').addEventListener('click', () => {
+      if (this.red) {
+        this.red.conexion.enviar({ t: 'gestion', accion: 'restablecer', valor: '' });
+        this.textoEdicion('Todo vuelve a su sitio original.');
+        return;
+      }
       this.partida.restablecerColocacion();
       this.actualizarLocal();
       this.guardarPartida();
@@ -706,6 +1010,13 @@ export class Game {
       this.cocina.marca.visible = false;
       if (a.x === a.x0 && a.z === a.z0) {
         this.cancelarArrastre(a);
+        return;
+      }
+      if (this.red) {
+        // El servidor decide; si no lo acepta, la pieza vuelve a su sitio.
+        this.red.conexion.enviar({ t: 'gestion', accion: 'mover', valor: `${a.id}|${a.x}|${a.z}` });
+        this.audio.tocar('soltar');
+        this.textoEdicion('Colocado. Sigue moviendo o pulsa Listo.');
         return;
       }
       const r = this.partida.moverPieza(a.id, a.x, a.z);
@@ -1056,6 +1367,22 @@ export class Game {
         personal: this.sim.plantilla.bots.map((b) => ({ id: b.empleado.id, rol: b.empleado.rol, x: b.x, z: b.z, texto: b.texto, mano: b.mano ? nombreObjeto(b.mano) : null })),
         mesas: this.sim.mesas.length,
         editando: this.editando,
+        red: this.red
+          ? {
+              yo: this.red.yo,
+              restaurante: this.red.restaurante.id,
+              codigo: this.red.restaurante.codigo,
+              fase: this.red.fase,
+              caido: this.red.caido,
+              socios: [...this.red.socios.values()].map((s) => ({
+                nombre: s.datos.nombre,
+                x: s.datos.x,
+                z: s.datos.z,
+                mano: s.datos.mano ? nombreObjeto(s.datos.mano) : null,
+                conectado: s.datos.conectado,
+              })),
+            }
+          : null,
         piezas: this.partida.piezas().map((p) => ({ id: p.id, x: p.x, z: p.z, movible: p.movible })),
       },
     };

@@ -2,7 +2,29 @@
 
 Juego web de restaurante multijugador: cocina en tiempo real, gestión del local y una ciudad compartida con otros jugadores. El diseño completo está en [`docs/GDD-Fogones-Online.pdf`](docs/GDD-Fogones-Online.pdf).
 
-## Estado: Fase 2 – Gestión
+## Estado: Fase 3 – Multijugador cooperativo
+
+![Dos socios en la misma cocina](docs/capturas/fase3-equipo.png)
+
+Hasta **4 amigos cocinan en el mismo restaurante**, cada uno desde su navegador: caja, local, menú y personal compartidos.
+
+- **Jugar en equipo** (pantalla de inicio): cuenta con nombre y contraseña, tus restaurantes, crear uno nuevo o unirte con un **código de invitación** (o el enlace del botón *Invitar*).
+- Ves a los demás chefs con su nombre y lo que llevan; cualquiera puede abrir, comprar, contratar, editar el local o pasar al día siguiente.
+- Servidor autoritativo (Node + Colyseus) que ejecuta las mismas reglas que el modo un jugador; reconexión automática si se corta la wifi.
+- **Funciona sin internet en tu red local** y también publicado en Render.
+
+```bash
+cd client && npm install && cd ../server && npm install   # una vez, con internet
+cd server && npm run lan    # compila y arranca: http://IP-de-este-equipo:2567 para todos
+```
+
+Diseño y detalles: [`docs/fase-3-diseno.md`](docs/fase-3-diseno.md).
+
+| Vestíbulo del equipo |
+|---|
+| ![Vestíbulo](docs/capturas/fase3-vestibulo.png) |
+
+### Lo de la fase 2 (sigue igual)
 
 ![Servicio con camarero y ayudante](docs/capturas/fase2-servicio.png)
 
@@ -52,17 +74,20 @@ npm run dev        # http://127.0.0.1:5188  (añade ?debug para ajustar valores 
 npm run test:sim   # reglas de la simulación (Vitest)
 npm run build      # tipos + build de producción
 npx playwright test --trace off   # pruebas en navegador (teclado en escritorio, táctil en móvil)
-npm run lan        # compila y sirve el juego a toda la red local: http://IP-de-este-equipo:5188
+npm run lan        # compila y arranca el servidor (necesita npm install en server/): http://IP:2567
 ```
 
-El juego no necesita internet para jugar: tras el `npm install` inicial todo se sirve desde Node en tu red local (sin CDN ni fuentes externas). El multijugador de la fase 3 seguirá esta regla.
+El juego no necesita internet para jugar: tras el `npm install` inicial todo se sirve desde Node en tu red local (sin CDN ni fuentes externas), también el multijugador.
+
+En `server/`: `npm start` (servidor de juego y API, sirve `client/dist`), `npm run dev` (recarga al cambiar), `npm test` (Vitest), `npm run typecheck`.
 
 Si el navegador de Playwright ya está instalado en otra ruta, pásala con `PW_CHROMIUM_PATH=/ruta/a/chrome`.
 
 ### Estructura de `client/src`
 
 - `config/balance.json`, `config/layout.json`: todos los valores de equilibrio y el plano del local. Se ajustan sin tocar código.
-- `sim/`: reglas del juego en TypeScript puro, sin Three.js. `Restaurant.ts` es una jornada (estaciones, procesos de cocción, clientes, calidad, reseñas); `Partida.ts` encadena los días (caja, mercado, menú, gastos, reputación, quiebra, guardado); `Inventario.ts` es el stock por lotes con caducidad. El servidor autoritativo de la fase 3 podrá reutilizarlas.
+- `sim/`: reglas del juego en TypeScript puro, sin Three.js. `Restaurant.ts` es una jornada (estaciones, procesos de cocción, clientes, calidad, reseñas); `Partida.ts` encadena los días (caja, mercado, menú, gastos, reputación, quiebra, guardado); `Inventario.ts` es el stock por lotes con caducidad. `Sala.ts` es la sala en equipo (intenciones, instantáneas) y `Espejo.ts` aplica las instantáneas en el cliente.
+- `net/Red.ts`: API de cuentas y conexión Colyseus. `server/src`: servidor Node (`Almacen.ts` cuentas y restaurantes en JSON, `SalaRestaurante.ts` sala Colyseus, `servidor.ts` API y estáticos).
 - `render/`: modelos low-poly procedurales (cocina, ingredientes, chef, clientes).
 - `ui/`: HUD, tickets de pedido, panel de mercado y menú, y etiquetas sobre el mundo.
 - `game/Game.ts`: une entrada, simulación, vista y audio.

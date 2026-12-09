@@ -162,7 +162,10 @@ export type Resena = {
   motivo: string;
 };
 
-export type EventoJuego =
+/** Lo que pasa en la jornada. `de` es la sesión del jugador en línea que lo provocó. */
+export type EventoJuego = EventoBase & { de?: string };
+
+type EventoBase =
   | { tipo: 'coger'; objeto: Objeto }
   | { tipo: 'soltar'; objeto: Objeto }
   | { tipo: 'emplatar'; objeto: Ingrediente }

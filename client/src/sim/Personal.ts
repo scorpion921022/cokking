@@ -398,7 +398,7 @@ export class Plantilla {
     };
     const platos: Plato[] = [];
     for (const e of r.estaciones) if (e.objeto?.clase === 'plato') platos.push(e.objeto);
-    if (r.jugador.mano?.clase === 'plato') platos.push(r.jugador.mano);
+    for (const a of [r.jugador, ...r.otrosActores]) if (a.mano?.clase === 'plato') platos.push(a.mano);
     for (const o of this.bots) if (o.mano?.clase === 'plato') platos.push(o.mano);
     for (const p of platos) quitar(recetaDelPlato(p, r.recetas)?.id);
     for (const o of this.bots) {

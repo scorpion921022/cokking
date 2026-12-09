@@ -1,4 +1,5 @@
 import { NOMBRE_INGREDIENTE } from '../sim/items';
+import { aplicarGestion, esAccionGestion } from '../sim/Gestion';
 import { Partida } from '../sim/Partida';
 import type { Empleado, Receta, TipoIngrediente } from '../sim/types';
 import { TIPOS_INGREDIENTE } from '../sim/types';
@@ -65,54 +66,29 @@ export class PanelGestion {
       case 'pestana':
         this.pestana = valor as Pestana;
         break;
-      case 'comprar': {
-        const r = p.comprar(valor as TipoIngrediente, 1);
-        if (!r.ok) this.avisar(r.motivo);
-        else this.alCambiar();
-        break;
-      }
-      case 'menu':
-        if (!p.alternarReceta(valor)) this.avisar(p.menuEditable ? 'El menú necesita al menos un plato' : 'El menú solo se cambia antes de abrir');
-        else this.alCambiar();
-        break;
-      case 'licencia':
-        this.resultado(p.comprarLicencia(valor), 'Licencia comprada');
-        break;
-      case 'mejora':
-        this.resultado(p.comprarMejora(valor), 'Mejora instalada');
-        break;
-      case 'decoracion':
-        this.resultado(p.comprarDecoracion(valor), 'Decoración colocada');
-        break;
       case 'editar':
         this.editar?.();
         break;
-      case 'ampliar':
-        this.resultado(p.ampliar(), '¡Local ampliado!');
-        break;
-      case 'contratar':
-        this.resultado(p.contratar(valor), 'Contratado: empieza ya');
-        break;
-      case 'despedir':
-        this.resultado(p.despedir(valor), 'Despedido (se le paga el día)');
-        break;
-      case 'subir':
-      case 'bajar':
-        if (!p.cambiarPrecio(valor, accion === 'subir' ? 1 : -1)) {
-          this.avisar(p.menuEditable ? 'Ese precio está en el límite' : 'Los precios solo se cambian antes de abrir');
-        } else this.alCambiar();
-        break;
+      default: {
+        if (!esAccionGestion(accion)) break;
+        // En equipo, la partida vive en el servidor: se le pide y la respuesta llega sola.
+        if (this.remoto) {
+          this.remoto(accion, valor);
+          return;
+        }
+        const r = aplicarGestion(p, accion, valor);
+        if (!r.ok) this.avisar(r.motivo);
+        else {
+          this.alCambiar();
+          if (r.mensaje) this.exito?.(r.mensaje);
+        }
+      }
     }
     this.dibujar();
   }
 
-  private resultado(r: { ok: boolean; motivo?: string }, exito: string): void {
-    if (!r.ok) this.avisar(r.motivo ?? 'No se pudo');
-    else {
-      this.alCambiar();
-      this.exito?.(exito);
-    }
-  }
+  /** En una partida en equipo: manda la acción al servidor en vez de aplicarla aquí. */
+  remoto?: (accion: string, valor: string) => void;
 
   /** Entrar en el modo edición del local (lo pone Game). */
   editar?: () => void;

@@ -1,13 +1,25 @@
 # Blueprint de Render (https://render.com/docs/blueprint-spec).
-# Hoy (fases 0–2, un jugador) el juego es un sitio estático: Render lo compila y lo sirve gratis.
-# Desde la fase 3 se añadirá un servicio web de Node (servidor de juego con WebSocket).
+# Fase 3: un único servicio web de Node que sirve el juego compilado, la API de cuentas
+# y el servidor de juego (Colyseus por WebSocket) en el mismo puerto, igual que en la red local.
+#
+# Ojo con el plan gratuito: el servicio se duerme tras ~15 min sin visitas (la primera
+# carga tarda ~1 min) y el disco no es persistente: las cuentas y los restaurantes se
+# pierden al redesplegar o reiniciar. Para conservarlos, añade un disco (plan de pago)
+# montado en /var/data y descomenta DATA_DIR.
 services:
   - type: web
-    runtime: static
+    runtime: node
     name: fogones-online
-    rootDir: client
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
+    plan: free
+    buildCommand: cd client && npm ci && npm run build && cd ../server && npm ci
+    startCommand: cd server && npm start
+    healthCheckPath: /api/estado
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # - key: DATA_DIR
+      #   value: /var/data
+    # disk:
+    #   name: datos
+    #   mountPath: /var/data
+    #   sizeGB: 1
