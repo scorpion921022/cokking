@@ -28,6 +28,39 @@ function ir(s: Sala, id: string, a: string) {
   s.intencion(id, { t: 'mover', x: o.x, z: o.z + (o.z < -1.5 ? 0.95 : -0.95), rumbo: 0, andando: false });
 }
 
+describe('Ciudad viva – salir a la calle sin dejar el restaurante', () => {
+  it('el socio sale por la puerta, no actúa desde fuera y vuelve a entrar por ella', () => {
+    const s = sala();
+    s.entrar('a', 'ana', 'Ana');
+    // Con algo en las manos no se sale.
+    ir(s, 'a', 'nevera-verduras');
+    s.intencion('a', { t: 'tomarDe', id: 'nevera-verduras', indice: 0 });
+    s.intencion('a', { t: 'calle', fuera: true });
+    expect(s.jugadores.get('a')!.fuera).toBe(false);
+    ir(s, 'a', 'basura');
+    s.intencion('a', { t: 'interactuar', id: 'basura' });
+    expect(s.jugadores.get('a')!.actor.mano).toBeNull();
+    s.intencion('a', { t: 'calle', fuera: true });
+    const ana = s.jugadores.get('a')!;
+    expect(ana.fuera).toBe(true);
+    expect(s.completa().jugadores![0].fuera).toBe(true);
+    // Desde la calle no coge nada, pero el restaurante sigue (y puede abrirse).
+    ir(s, 'a', 'nevera-verduras');
+    s.intencion('a', { t: 'tomarDe', id: 'nevera-verduras', indice: 0 });
+    expect(ana.actor.mano).toBeNull();
+    s.intencion('a', { t: 'abrir' });
+    expect(s.jornada.fase).toBe('servicio');
+    s.tick(0.05);
+    expect(s.jornada.jugadores).toHaveLength(0);
+    // Vuelve: aparece en la puerta del local.
+    s.intencion('a', { t: 'calle', fuera: false });
+    expect(ana.fuera).toBe(false);
+    expect(ana.x).toBe(layout.puerta.x);
+    s.tick(0.05);
+    expect(s.jornada.jugadores).toHaveLength(1);
+  });
+});
+
 describe('Fase 3 – sala de equipo', () => {
   it('dos socios cocinan juntos una ensalada y comparten la caja', () => {
     const s = sala();

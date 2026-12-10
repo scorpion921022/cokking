@@ -36,6 +36,9 @@ export type FichaRestaurante = {
 };
 
 export const MAX_SOCIOS = 4;
+
+/** Invitación a ser socio de un restaurante (dentro del juego). */
+export type Invitacion = { id: string; de: string; a: string; restauranteId: string; restaurante: string; creada: number };
 export const MAX_RESTAURANTES_POR_CUENTA = 3;
 
 function clave(nombre: string): string {
@@ -195,6 +198,56 @@ export class Almacen {
   }
 
   /** Entra como socio con el código de invitación. */
+  // ---------------------------------------------------------------------------
+  // Presencia e invitaciones (en memoria: si el servidor se reinicia, se pierden)
+
+  private readonly vistos = new Map<string, number>();
+  private readonly invitaciones = new Map<string, Invitacion>();
+
+  /** Marca que una cuenta está jugando ahora (el cliente pregunta cada pocos segundos). */
+  visto(cuenta: string): void {
+    this.vistos.set(clave(cuenta), Date.now());
+  }
+
+  /** Cuentas conectadas en los últimos `segundos`, con su nombre tal cual. */
+  conectados(segundos = 20): string[] {
+    const limite = Date.now() - segundos * 1000;
+    return [...this.vistos.entries()].filter(([, t]) => t >= limite).map(([k]) => this.cuentas[k]?.nombre ?? k);
+  }
+
+  /** Un socio invita a otra cuenta a su restaurante. */
+  invitar(de: string, restauranteId: string, a: string): Invitacion {
+    const r = this.restaurantes.get(restauranteId);
+    if (!r || !this.esSocio(r, de)) throw new ErrorJuego('No eres socio de ese restaurante');
+    const destino = this.cuentas[clave(String(a ?? ''))];
+    if (!destino) throw new ErrorJuego('Esa cuenta no existe');
+    if (this.esSocio(r, destino.nombre)) throw new ErrorJuego(`${destino.nombre} ya es socio`);
+    if (r.socios.length >= MAX_SOCIOS) throw new ErrorJuego(`Ese equipo ya tiene ${MAX_SOCIOS} socios`);
+    const previa = [...this.invitaciones.values()].find((i) => i.restauranteId === r.id && clave(i.a) === clave(destino.nombre));
+    if (previa) return previa;
+    const inv: Invitacion = { id: randomUUID().slice(0, 8), de, a: destino.nombre, restauranteId: r.id, restaurante: r.nombre, creada: Date.now() };
+    this.invitaciones.set(inv.id, inv);
+    return inv;
+  }
+
+  /** Invitaciones pendientes de una cuenta (caducan a los 10 minutos). */
+  invitacionesDe(cuenta: string): Invitacion[] {
+    const limite = Date.now() - 10 * 60_000;
+    for (const [id, i] of this.invitaciones) if (i.creada < limite) this.invitaciones.delete(id);
+    return [...this.invitaciones.values()].filter((i) => clave(i.a) === clave(cuenta));
+  }
+
+  /** Aceptar (se entra como socio) o rechazar una invitación. */
+  responder(cuenta: string, id: string, aceptar: boolean): FichaRestaurante | null {
+    const inv = this.invitaciones.get(id);
+    if (!inv || clave(inv.a) !== clave(cuenta)) throw new ErrorJuego('Esa invitación ya no existe');
+    this.invitaciones.delete(id);
+    if (!aceptar) return null;
+    const r = this.restaurantes.get(inv.restauranteId);
+    if (!r) throw new ErrorJuego('Ese restaurante ya no existe');
+    return this.unirse(cuenta, r.codigo);
+  }
+
   unirse(cuenta: string, codigo: string): FichaRestaurante {
     const r = [...this.restaurantes.values()].find((x) => x.codigo === String(codigo ?? '').trim().toUpperCase());
     if (!r) throw new ErrorJuego('No hay ningún restaurante con ese código');

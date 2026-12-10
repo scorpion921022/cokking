@@ -45,6 +45,12 @@ export class CameraRig {
     this.yawObjetivo += pasos * (Math.PI / 2);
   }
 
+  /** Gira (por el camino corto) hasta mirar desde `yaw`: la cámara queda en esa dirección. */
+  orientar(yaw: number): void {
+    const vuelta = Math.PI * 2;
+    this.yawObjetivo = yaw + vuelta * Math.round((this.yawObjetivo - yaw) / vuelta);
+  }
+
   zoom(pasos: number): void {
     this.zoomIndice = THREE.MathUtils.clamp(this.zoomIndice + pasos, 0, ZOOMS.length - 1);
   }
@@ -68,7 +74,7 @@ export class CameraRig {
 
   private get distanciaObjetivo(): number {
     if (this.vistaGeneral) return ZOOMS[ZOOMS.length - 1] * this.escala;
-    if (this.enCiudad) return ZOOMS[this.zoomIndice] * 1.25;
+    if (this.enCiudad) return ZOOMS[this.zoomIndice] * 1.8;
     // Los zooms cercanos no cambian; el más alejado abarca el local entero.
     return this.zoomIndice === ZOOMS.length - 1 ? ZOOMS[this.zoomIndice] * this.escala : ZOOMS[this.zoomIndice];
   }

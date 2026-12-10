@@ -12,7 +12,10 @@ import type { Resena } from '../sim/types';
 export function urlServidor(): string | null {
   const forzado = new URLSearchParams(location.search).get('servidor');
   if (forzado) return forzado.replace(/\/$/, '');
-  if (location.port === '5188') return null;
+  // `?pruebas` es el banco de pruebas sin servidor (modo local, solo para las pruebas automáticas).
+  if (new URLSearchParams(location.search).has('pruebas')) return null;
+  // En desarrollo con Vite, el servidor de juego va aparte en el puerto 2567.
+  if (location.port === '5188') return `${location.protocol}//${location.hostname}:2567`;
   return location.origin;
 }
 
@@ -123,7 +126,26 @@ export class Api {
   unirse(codigo: string): Promise<{ id: string; nombre: string }> {
     return this.llamar('/api/unirse', { codigo });
   }
+
+  /** Invitaciones a socio pendientes (y "sigo conectado" para la lista de conectados). */
+  avisos(): Promise<{ invitaciones: Invitacion[] }> {
+    return this.llamar('/api/avisos');
+  }
+
+  conectados(): Promise<{ conectados: string[] }> {
+    return this.llamar('/api/conectados');
+  }
+
+  invitar(restauranteId: string, a: string): Promise<{ ok: true; a: string }> {
+    return this.llamar('/api/invitar', { restauranteId, a });
+  }
+
+  responder(id: string, aceptar: boolean): Promise<{ id?: string; nombre?: string }> {
+    return this.llamar(`/api/invitaciones/${encodeURIComponent(id)}`, { aceptar });
+  }
 }
+
+export type Invitacion = { id: string; de: string; a: string; restauranteId: string; restaurante: string; creada: number };
 
 export type Perfil = { nombre: string; cartera: number; inspiradoHasta: number };
 

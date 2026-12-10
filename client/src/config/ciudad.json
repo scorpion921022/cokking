@@ -29,16 +29,31 @@
       "porCliente": 3,
       "segundosPreparacion": 30,
       "segundosServicio": 150,
-      "licencias": ["basicos", "refrescos", "pasta"],
-      "menu": ["ensalada", "sandwich", "espaguetis", "refresco"],
-      "personal": ["camarero", "friegaplatos"],
+      "licencias": [
+        "basicos",
+        "refrescos",
+        "pasta"
+      ],
+      "menu": [
+        "ensalada",
+        "sandwich",
+        "espaguetis",
+        "refresco"
+      ],
+      "personal": [
+        "camarero",
+        "friegaplatos"
+      ],
       "reputacion": 4,
-      "x": -16,
-      "lado": -1,
       "ancho": 12,
       "fondo": 9,
       "color": "#c9b48a",
-      "tejado": "#7a3b2e"
+      "tejado": "#7a3b2e",
+      "manzana": [
+        -1,
+        0
+      ],
+      "cara": 1
     },
     {
       "id": "laCadena",
@@ -48,27 +63,60 @@
       "porCliente": 5,
       "segundosPreparacion": 30,
       "segundosServicio": 150,
-      "licencias": ["basicos", "rapida", "refrescos"],
-      "menu": ["hamburguesa", "papasFritas", "refresco"],
-      "personal": ["camarero"],
+      "licencias": [
+        "basicos",
+        "rapida",
+        "refrescos"
+      ],
+      "menu": [
+        "hamburguesa",
+        "papasFritas",
+        "refresco"
+      ],
+      "personal": [
+        "camarero"
+      ],
       "reputacion": 3.5,
-      "x": -16,
-      "lado": 1,
       "ancho": 10,
       "fondo": 8,
       "color": "#e8c547",
-      "tejado": "#c23b3b"
+      "tejado": "#c23b3b",
+      "manzana": [
+        0,
+        -1
+      ],
+      "cara": 2
     }
   ],
   "mapa": {
-    "_nota": "Calle principal a lo largo de x. Las parcelas de los jugadores se alinean a los dos lados y la ciudad crece hacia +x.",
-    "inicio": { "x": -9, "z": 1.5 },
-    "minX": -24,
-    "mitadCalle": 5.2,
+    "_nota": "La ciudad es una cuadrícula de manzanas alrededor de la plaza (manzana 0,0). Cada manzana tiene parcelas en sus cuatro caras (en molinete, para no pisarse en las esquinas). Los restaurantes ocupan parcelas de dentro hacia fuera y la ciudad muestra las manzanas necesarias, más un anillo de barrio que no se puede visitar.",
+    "inicio": {
+      "x": 0,
+      "z": 6
+    },
+    "manzana": 30,
     "fachada": 5.6,
-    "parcela": { "inicioX": 2, "separacion": 11, "ancho": 9, "fondo": 8 },
-    "parcelasMinimas": 6,
-    "fuente": { "x": -9, "z": 0, "radio": 1.3 },
-    "alcancePuerta": 2.2
+    "calzada": 3.2,
+    "parcela": {
+      "separacion": 11,
+      "ancho": 9,
+      "fondo": 8
+    },
+    "porCara": 2,
+    "parcelasMinimas": 8,
+    "libresExtra": 3,
+    "fuente": {
+      "radio": 1.6
+    },
+    "alcancePuerta": 2.2,
+    "vida": {
+      "_nota": "Ciudad viva (solo vista): peatones por manzana, coches por calle y palomas en la plaza.",
+      "peatonesPorManzana": 3,
+      "peatonesMax": 36,
+      "cochesPorCalle": 1,
+      "cochesMax": 14,
+      "velocidadCoche": 5.5,
+      "palomas": 9
+    }
   }
 }

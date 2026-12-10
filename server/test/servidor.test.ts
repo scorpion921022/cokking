@@ -177,3 +177,23 @@ describe('Servidor – ciudad compartida (fase 4)', () => {
     expect(cargarPartida(almacen.restaurante(String(r.id))!.partida).estado).toMatchObject({ quebrado: false, dia: 1, caja: CIUDAD.reapertura.aporte });
   });
 });
+
+describe('Servidor – invitar a un socio desde el juego', () => {
+  it('se ve quién está conectado, se invita y al aceptar se es socio', async () => {
+    const ines = (await post('/api/registro', { nombre: 'Ines', contrasena: 'secreta' })).datos.token as string;
+    const omar = (await post('/api/registro', { nombre: 'Omar', contrasena: 'secreta' })).datos.token as string;
+    const { id } = (await post('/api/restaurantes', { nombre: 'La Brasa' }, ines)).datos as { id: string };
+    await get('/api/avisos', omar);
+    expect((await get('/api/conectados', ines)).conectados).toContain('Omar');
+    expect((await post('/api/invitar', { restauranteId: id, a: 'nadie' }, ines)).datos.error).toBe('Esa cuenta no existe');
+    expect((await post('/api/invitar', { restauranteId: id, a: 'Ines' }, omar)).datos.error).toBe('No eres socio de ese restaurante');
+    expect((await post('/api/invitar', { restauranteId: id, a: 'omar' }, ines)).datos).toMatchObject({ ok: true, a: 'Omar' });
+    const avisos = (await get('/api/avisos', omar)).invitaciones as { id: string; de: string; restaurante: string }[];
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ de: 'Ines', restaurante: 'La Brasa' });
+    expect((await post(`/api/invitaciones/${avisos[0].id}`, { aceptar: true }, omar)).datos).toMatchObject({ id, nombre: 'La Brasa' });
+    expect(almacen.restaurante(id)!.socios).toEqual(['Ines', 'Omar']);
+    expect((await get('/api/avisos', omar)).invitaciones).toHaveLength(0);
+    expect((await post('/api/invitar', { restauranteId: id, a: 'Omar' }, ines)).datos.error).toBe('Omar ya es socio');
+  });
+});

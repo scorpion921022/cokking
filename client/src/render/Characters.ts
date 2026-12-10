@@ -4,7 +4,7 @@ import { crearMallaObjeto, firmaObjeto } from './ItemMesh';
 import { PALETA, geo, malla, mat } from './materials';
 
 /** Figura humanoide low-poly con articulaciones simples para andar y trabajar. */
-class Figura {
+export class Figura {
   readonly raiz = new THREE.Group();
   readonly cuerpo = new THREE.Group();
   readonly brazoI = new THREE.Group();
@@ -283,4 +283,20 @@ export class CustomersView {
     if (!v) return null;
     return destino.copy(v.figura.raiz.position).setY(1.75);
   }
+}
+
+const CAMISAS_CALLE = ['#c94f4f', '#4f7fc9', '#e0a83a', '#5fa36b', '#8c5fb3', '#e07fa6', '#3f8f8f', '#d9d2c3', '#6b6f78'];
+const PANTALONES_CALLE = ['#3b4a63', '#4a3b2f', '#2f3337', '#6b5a45', '#55606e'];
+
+/** Un vecino que pasea por la ciudad (solo decorado): ropa y pelo según la semilla. */
+export function crearPeaton(semilla: number): Figura {
+  const camisa = CAMISAS_CALLE[semilla % CAMISAS_CALLE.length];
+  const f = new Figura(camisa, PANTALONES_CALLE[(semilla >> 2) % PANTALONES_CALLE.length], camisa);
+  f.cabeza.add(malla(geo('pelo', () => new THREE.BoxGeometry(0.34, 0.1, 0.32)), mat(PELOS[(semilla >> 1) % PELOS.length]), 0, 0.33, 0.01));
+  if (semilla % 5 === 0) f.brazoI.add(malla(geo('bolsa', () => new THREE.BoxGeometry(0.1, 0.26, 0.22)), mat('#e9dcc0'), 0, -0.55, 0));
+  if (semilla % 7 === 3) {
+    f.cabeza.add(malla(geo('gorra', () => new THREE.BoxGeometry(0.35, 0.08, 0.34)), mat(PANTALONES_CALLE[semilla % PANTALONES_CALLE.length]), 0, 0.36, 0));
+    f.cabeza.add(malla(geo('visera', () => new THREE.BoxGeometry(0.3, 0.03, 0.16)), mat(PANTALONES_CALLE[semilla % PANTALONES_CALLE.length]), 0, 0.33, -0.22));
+  }
+  return f;
 }

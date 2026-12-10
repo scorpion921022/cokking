@@ -2,11 +2,26 @@
 
 Juego web de restaurante multijugador: cocina en tiempo real, gestión del local y una ciudad compartida con otros jugadores. El diseño completo está en [`docs/GDD-Fogones-Online.pdf`](docs/GDD-Fogones-Online.pdf).
 
-## Estado: Fase 4 – Ciudad compartida
+## Estado: Ciudad viva (fase 4 ampliada)
+
+![Saliendo del restaurante a la calle](docs/capturas/ciudad-viva-calle.png)
+
+El juego es **siempre en línea**: aunque juegues solo, tu restaurante es una sala del servidor y está en la ciudad de los demás.
+
+- **Sales por la puerta y estás en la calle**, delante de tu local, sin pantallas intermedias (también con el botón **🏙️ Calle**). El restaurante sigue en marcha; con `E` en tu puerta vuelves a la cocina.
+- **Invitar socio** desde el juego: lista de jugadores conectados con botón *Invitar*; al otro le aparece un aviso para aceptar.
+- **La ciudad crece** con los negocios: manzanas alrededor de una plaza, las parcelas doblan la esquina, solares en venta, barrio de relleno y obras al final de las calles.
+- **Más viva**: peatones, coches que frenan, palomas que salen volando, fuente.
+
+Diseño y detalles: [`docs/ciudad-viva-diseno.md`](docs/ciudad-viva-diseno.md).
+
+| Una esquina | Invitar socio | En móvil |
+|---|---|---|
+| ![Esquina](docs/capturas/ciudad-viva-esquina.png) | ![Invitar](docs/capturas/ciudad-viva-invitar.png) | ![Móvil](docs/capturas/ciudad-viva-movil.png) |
+
+### Lo de la fase 4 (sigue igual)
 
 ![La plaza de la ciudad](docs/capturas/fase4-ciudad.png)
-
-Al jugar en línea, el botón **🏙️ Salir a la ciudad** del vestíbulo te lleva a una calle compartida con todos los jugadores conectados.
 
 - **Pasear** (WASD) entre los restaurantes de los jugadores, cada uno en su parcela con un cartel: nombre, estrellas y estado (*abierto*, *preparando*, *cerrado*, *en quiebra*). `M` abre el mapa para ir directo a una puerta.
 - **Ficha pública** (`E` en la puerta): la carta con precios y las últimas reseñas.
@@ -29,7 +44,7 @@ Hasta **4 amigos cocinan en el mismo restaurante**, cada uno desde su navegador:
 
 - **Jugar en equipo** (pantalla de inicio): cuenta con nombre y contraseña, tus restaurantes, crear uno nuevo o unirte con un **código de invitación** (o el enlace del botón *Invitar*).
 - Ves a los demás chefs con su nombre y lo que llevan; cualquiera puede abrir, comprar, contratar, editar el local o pasar al día siguiente.
-- Servidor autoritativo (Node + Colyseus) que ejecuta las mismas reglas que el modo un jugador; reconexión automática si se corta la wifi.
+- Servidor autoritativo (Node + Colyseus) que ejecuta las reglas de `client/src/sim`; reconexión automática si se corta la wifi.
 - **Funciona sin internet en tu red local** y también publicado en Render.
 
 ```bash
@@ -89,7 +104,7 @@ En móvil hay joystick, botones **Coger** y **Usar**, y botones para elegir ingr
 ```bash
 cd client
 npm install
-npm run dev        # http://127.0.0.1:5188  (añade ?debug para ajustar valores en vivo)
+npm run dev        # http://127.0.0.1:5188 (necesita el servidor: cd server && npm run dev; ?pruebas = banco sin red, ?debug = ajustes en vivo)
 npm run test:sim   # reglas de la simulación (Vitest)
 npm run build      # tipos + build de producción
 npx playwright test --trace off   # pruebas en navegador (teclado en escritorio, táctil en móvil)

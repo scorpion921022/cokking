@@ -30,6 +30,8 @@ export type ServiciosCiudad = {
   salir: () => void;
   /** Abrir la lista de tus restaurantes (crear, unirse con código). */
   misRestaurantes: () => void;
+  /** Restaurante tuyo que sigue abierto mientras paseas (su puerta te devuelve dentro sin más). */
+  miLocal: () => string | null;
 };
 
 type Otro = { datos: Paseante; x: number; z: number; dicho: { texto: string; hasta: number } | null };
@@ -61,6 +63,9 @@ export class ModoCiudad {
   private envio = 0;
   private ultimoMov = '';
   private fichaAbierta: string | null = null;
+  /** Puerta a la que ya se giró la cámara y tiempo parado delante de una puerta. */
+  private orientadoA: string | null = null;
+  private quieto = 0;
   private miDicho: { texto: string; hasta: number } | null = null;
   private readonly mov = new THREE.Vector2();
   private readonly tmp = new THREE.Vector3();
@@ -72,6 +77,10 @@ export class ModoCiudad {
     s.scene.add(this.raiz);
     this.el('#ciudad-salir').addEventListener('click', () => this.s.salir());
     this.el('#ciudad-mapa').addEventListener('click', () => this.abrirMapa());
+    this.el('#ciudad-local').addEventListener('click', () => {
+      const id = this.s.miLocal();
+      if (id) this.irA(id);
+    });
     this.el('#ficha-cerrar').addEventListener('click', () => this.cerrarFicha());
     this.el('#chat-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -106,9 +115,10 @@ export class ModoCiudad {
   // Entrar y salir
 
   /** Sale a la calle (en `regreso` si viene de un local). */
-  async entrar(regreso?: { x: number; z: number }): Promise<void> {
+  async entrar(destino?: { x: number; z: number } | { cerca: string }): Promise<void> {
     const c = new ConexionCiudad(this.s.api);
-    const b = await c.conectar(regreso?.x, regreso?.z);
+    const fijo = destino && 'x' in destino ? destino : undefined;
+    const b = await c.conectar(fijo?.x, fijo?.z);
     this.conexion = c;
     this.yo = b.yo;
     this.perfil = b.perfil;
@@ -116,9 +126,19 @@ export class ModoCiudad {
     this.otros.clear();
     this.alPaseantes(b.paseantes);
     this.vista.actualizar(this.parcelas);
+    // Saliendo por la puerta de tu local: la calle aparece delante de él.
+    const regreso = destino && 'cerca' in destino ? this.regresoDe({ tipo: 'socio', restauranteId: destino.cerca }) : fijo;
     const inicio = regreso ?? CIUDAD.mapa.inicio;
     this.jugador = new Player(this.vista.obstaculos);
-    this.jugador.colocar(inicio.x, inicio.z, regreso ? Math.PI : 0);
+    // Al salir de un edificio: de espaldas a su puerta y con la cámara mirando su fachada.
+    const puerta = regreso
+      ? [...this.vista.puertas.entries()].find(([, e]) => Math.hypot(e.puerta.x - inicio.x, e.puerta.z - inicio.z) < 1.5)
+      : undefined;
+    this.jugador.colocar(inicio.x, inicio.z, puerta ? puerta[1].giro + Math.PI : Math.PI);
+    if (puerta) {
+      this.s.cameraRig.orientar(puerta[1].giro);
+      this.orientadoA = puerta[0];
+    }
     c.alPaseantes = (p) => this.alPaseantes(p);
     c.alParcelas = (p) => {
       this.parcelas = p;
@@ -165,6 +185,8 @@ export class ModoCiudad {
     this.s.cameraRig.enCiudad = si;
     document.body.classList.toggle('en-ciudad', si);
     for (const id of ['#hud-ciudad', '#chat', '#pista-ciudad']) this.el(id).hidden = !si;
+    // En la calle el botón táctil de acción sirve para entrar por las puertas.
+    this.el('#boton-coger').textContent = si ? 'Entrar' : 'Coger';
     if (!si) this.s.overlay.clear();
   }
 
@@ -240,7 +262,21 @@ export class ModoCiudad {
     }
 
     this.objetivo = this.puertaCercana();
-    if (s.input.consumirInteractuar() && this.objetivo && !bloqueado) void this.abrirFicha(this.objetivo);
+    // Parado ante una puerta, la cámara gira para enseñar su fachada (sin girar
+    // mientras se anda, para no cambiar los controles a mitad de paso).
+    this.quieto = this.jugador.velocidad.length() < 0.15 ? this.quieto + dt : 0;
+    if (!this.objetivo) this.orientadoA = null;
+    else if (this.objetivo !== this.orientadoA && this.quieto > 0.35) {
+      const e = this.vista.puertas.get(this.objetivo);
+      if (e) s.cameraRig.orientar(e.giro);
+      this.orientadoA = this.objetivo;
+    }
+    if (s.input.consumirInteractuar() && this.objetivo && !bloqueado) {
+      // Tu local (abierto o no, si no está en quiebra): se entra directamente.
+      const mio = this.parcelas.find((x) => x.id === this.objetivo);
+      if (mio && this.soySocio(mio) && mio.estado !== 'quiebra') void this.entrarEnMiLocal(mio.id);
+      else void this.abrirFicha(this.objetivo);
+    }
     this.pista();
 
     // Vista: mi chef, los demás (suavizados) y carteles.
@@ -255,7 +291,29 @@ export class ModoCiudad {
       return { empleado: { id: o.datos.id, rol: 'socio', color: o.datos.color }, x: o.x, z: o.z, rumbo: o.datos.rumbo - Math.PI, mano: null, andando: o.datos.andando, trabajando: false };
     });
     this.otrosVista.update(vista, animDt, tiempo, s.ajustes().velocidad);
+    this.vista.update(animDt, tiempo, [p, ...this.otros.values()]);
     this.etiquetas();
+  }
+
+  private entrando = false;
+
+  private async entrarEnMiLocal(id: string): Promise<void> {
+    if (this.entrando) return;
+    this.entrando = true;
+    try {
+      await this.s.entrar({ tipo: 'socio', restauranteId: id }, this.nombreDe(id));
+    } catch (err) {
+      this.s.avisar((err as Error).message, 'urgente');
+    } finally {
+      this.entrando = false;
+    }
+  }
+
+  /** Recuadro con cómo va tu local mientras paseas (clic: ir a su puerta). */
+  estadoLocal(texto: string | null): void {
+    const el = this.el('#ciudad-local');
+    el.hidden = texto === null;
+    if (texto !== null && el.textContent !== texto) el.textContent = texto;
   }
 
   private puertaCercana(): string | null {
@@ -281,8 +339,9 @@ export class ModoCiudad {
 
   private pista(): void {
     const k = (t: string) => `<kbd>${t}</kbd>`;
+    const mio = this.parcelas.find((x) => x.id === this.objetivo);
     const html = this.objetivo
-      ? `${k('E')} ${this.objetivo.startsWith('solar:') ? 'ver' : 'entrar en'} ${escapar(this.nombreDe(this.objetivo))}`
+      ? `${k('E')} ${this.objetivo.startsWith('solar:') ? 'ver' : mio && this.soySocio(mio) && mio.estado !== 'quiebra' ? 'entrar a cocinar en' : 'entrar en'} ${escapar(this.nombreDe(this.objetivo))}`
       : `${k('WASD')} pasear · acércate a una puerta · ${k('Intro')} hablar · ${k('M')} mapa`;
     const el = this.el('#pista-ciudad');
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -435,16 +494,16 @@ export class ModoCiudad {
   }
 
   private irA(id: string): void {
-    let x = CIUDAD.mapa.fuente.x;
-    let z = CIUDAD.mapa.fuente.z + 2.4;
     const t = CIUDAD.trabajos.find((w) => `trabajo:${w.id}` === id);
     const p = this.parcelas.find((w) => w.id === id);
-    const e = t ? edificioTrabajo(t) : p ? posParcela(p.parcela) : null;
-    if (e) {
-      x = e.puerta.x;
-      z = e.puerta.z - e.lado * 0.6;
-    }
-    this.jugador.colocar(x, z, e ? (e.lado < 0 ? 0 : Math.PI) : 0);
+    const e = t ? edificioTrabajo(t) : p ? posParcela(p.parcela) : (this.vista.puertas.get(id) ?? null);
+    const inicio = CIUDAD.mapa.inicio;
+    // Delante de la puerta, mirándola.
+    const x = e ? e.puerta.x + e.normal.x * 0.6 : inicio.x;
+    const z = e ? e.puerta.z + e.normal.z * 0.6 : inicio.z;
+    this.jugador.colocar(x, z, e ? e.giro : Math.PI);
+    if (e) this.s.cameraRig.orientar(e.giro);
+    this.orientadoA = id;
     this.s.cameraRig.snap(this.jugador.posicion);
     this.cerrarFicha();
   }
@@ -512,7 +571,7 @@ export class ModoCiudad {
     const t = destino.tipo === 'empleado' ? CIUDAD.trabajos.find((w) => w.id === destino.trabajoId) : null;
     const p = destino.tipo !== 'empleado' ? this.parcelas.find((w) => w.id === destino.restauranteId) : null;
     const e = t ? edificioTrabajo(t) : p ? posParcela(p.parcela) : null;
-    return e ? { x: e.puerta.x, z: e.puerta.z - e.lado * 0.6 } : { ...CIUDAD.mapa.inicio };
+    return e ? { x: e.puerta.x + e.normal.x * 0.6, z: e.puerta.z + e.normal.z * 0.6 } : { ...CIUDAD.mapa.inicio };
   }
 
   /** Para las pruebas: ponerse delante de una puerta. */

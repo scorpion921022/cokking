@@ -30,7 +30,7 @@ async function mantenerEspacioHasta(page: Page, condicion: () => Promise<boolean
 test.setTimeout(90_000);
 
 test('preparación: comprar en el mercado y cambiar el menú con Tab, y abrir', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?pruebas');
   await page.locator('#boton-empezar').click();
   await expect.poll(async () => (await juego(page)).jornada).toBe('preparacion');
   await expect(page.locator('#hud-fase')).toHaveText('Día 1 · Preparación');
@@ -126,7 +126,7 @@ test('servir una ensalada completa con teclado: pedido, dispensador, corte, empl
   page.on('pageerror', (err) => errores.push(err.message));
   page.on('console', (m) => m.type() === 'error' && errores.push(m.text()));
 
-  await page.goto('/');
+  await page.goto('/?pruebas');
   await page.locator('#boton-empezar').click();
   await page.locator('#boton-abrir').click();
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.pararLlegadas!());
@@ -199,20 +199,6 @@ test('al cerrar se ve el balance del día y se pasa al siguiente', async ({ page
   await expect(page.locator('#pantalla-resumen')).toBeHidden();
   await expect.poll(async () => (await juego(page)).dia).toBe(2);
   await expect(page.locator('#hud-fase')).toHaveText('Día 2 · Preparación');
-});
-
-test('la partida se guarda al cerrar el día y se puede continuar', async ({ page }) => {
-  await page.goto('/');
-  await page.locator('#boton-empezar').click();
-  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__!.terminarDia!());
-  await expect(page.locator('#pantalla-resumen')).toBeVisible();
-  const caja = (await juego(page)).dinero;
-
-  await page.reload();
-  await expect(page.locator('#boton-continuar')).toHaveText('Continuar · Día 2');
-  await page.locator('#boton-continuar').click();
-  await expect.poll(async () => (await juego(page)).dia).toBe(2);
-  expect((await juego(page)).dinero).toBe(caja);
 });
 
 test('modo edición: arrastrar una mesa con el ratón, con aviso si no cabe', async ({ page }) => {

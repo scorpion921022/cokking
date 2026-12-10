@@ -66,7 +66,7 @@ interface ThreeGameDiagnostics {
       codigo: string;
       fase: string;
       caido: boolean;
-      socios: { nombre: string; x: number; z: number; mano: string | null; conectado: boolean }[];
+      socios: { nombre: string; fuera: boolean; x: number; z: number; mano: string | null; conectado: boolean }[];
     } | null;
     piezas: { id: string; x: number; z: number; movible: boolean }[];
   };
@@ -87,6 +87,7 @@ interface ThreeGameTestHooks {
   teleportFrente?(id: string): void;
   /** Solo pruebas: en la ciudad, ir a la puerta de un edificio (id de restaurante o trabajo:id). */
   ciudadIr?(id: string): void;
+  aLaPuerta?(): void;
   /** Solo pruebas: hace entrar a un cliente con una receta concreta. */
   crearCliente?(recetas: string | string[], tipo?: string): { id: number; mesaId: string | null };
   /** Solo pruebas: termina el servicio y la gracia y muestra el cierre. */

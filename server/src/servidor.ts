@@ -125,6 +125,35 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
         return { id: r.id, codigo: r.codigo };
       }),
     );
+    // Presencia e invitaciones a socio dentro del juego. El cliente pregunta cada pocos segundos.
+    app.get(
+      '/api/avisos',
+      ruta((_req, cuenta) => {
+        almacen.visto(cuenta!);
+        return { invitaciones: almacen.invitacionesDe(cuenta!) };
+      }),
+    );
+    app.get(
+      '/api/conectados',
+      ruta((_req, cuenta) => {
+        almacen.visto(cuenta!);
+        return { conectados: almacen.conectados().filter((n) => n.toLowerCase() !== cuenta!.toLowerCase()) };
+      }),
+    );
+    app.post(
+      '/api/invitar',
+      ruta((req, cuenta) => {
+        const inv = almacen.invitar(cuenta!, String(req.body?.restauranteId ?? ''), String(req.body?.a ?? ''));
+        return { ok: true, a: inv.a };
+      }),
+    );
+    app.post(
+      '/api/invitaciones/:id',
+      ruta((req, cuenta) => {
+        const r = almacen.responder(cuenta!, String(req.params.id), Boolean(req.body?.aceptar));
+        return r ? { id: r.id, nombre: r.nombre } : { ok: true };
+      }),
+    );
     app.post(
       '/api/unirse',
       ruta((req, cuenta) => {

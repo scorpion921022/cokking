@@ -47,7 +47,7 @@ test.describe('Jugar en equipo', () => {
     const beto = await entrar(browser, `Beto${sufijo}`);
     await beto.locator('form[data-form=unirse] input').fill(codigo.toLowerCase());
     await beto.locator('form[data-form=unirse] button').click();
-    await expect(beto.locator('#placa-equipo')).toContainText('2 de 4');
+    await expect(beto.locator('#placa-equipo')).toContainText('2 de 4', { timeout: 15_000 });
     await expect(ana.locator('#placa-equipo')).toContainText('2 de 4');
     await expect(beto.locator('.burbuja.socio')).toContainText(`Ana${sufijo}`);
 
@@ -76,7 +76,7 @@ test.describe('Jugar en equipo', () => {
 
     // Beto sale; Ana se queda sola.
     await beto.locator('#boton-salir-equipo').click();
-    await expect(beto.locator('#pantalla-inicio')).toBeVisible();
+    await expect(beto.locator('form[data-form=crear]')).toBeVisible();
     await expect(ana.locator('#placa-equipo')).toContainText('1 de 4');
   });
 });

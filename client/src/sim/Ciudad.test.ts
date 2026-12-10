@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import balanceJson from '../config/balance.json';
 import layoutJson from '../config/layout.json';
-import { CIUDAD, edificioTrabajo, junto, limitesCiudad, parcela, partidaTrabajo } from './Ciudad';
+import { CIUDAD, edificioTrabajo, junto, parcela, partidaTrabajo, trazado } from './Ciudad';
 import { Partida } from './Partida';
 import { Sala } from './Sala';
 import type { Balance, Layout } from './types';
@@ -54,21 +54,47 @@ function servirEnsalada(s: Sala, clienteId: number) {
 }
 
 describe('Fase 4 – ciudad compartida', () => {
-  it('las parcelas se alternan a los dos lados de la calle y la ciudad crece', () => {
+  it('las parcelas rodean la plaza, doblan la esquina y la ciudad crece', () => {
+    const cajas = [...Array.from({ length: 60 }, (_, i) => parcela(i)), ...CIUDAD.trabajos.map((t) => edificioTrabajo(t))];
+    // Ningún edificio pisa a otro.
+    for (let a = 0; a < cajas.length; a += 1) {
+      for (let b = a + 1; b < cajas.length; b += 1) {
+        const x = cajas[a].caja;
+        const y = cajas[b].caja;
+        const solapan = x.minX < y.maxX - 0.01 && y.minX < x.maxX - 0.01 && x.minZ < y.maxZ - 0.01 && y.minZ < x.maxZ - 0.01;
+        expect(solapan, `${a} y ${b}`).toBe(false);
+      }
+    }
+    // Los dos primeros restaurantes miran a la plaza; el tercero ya está a la vuelta de la esquina.
     const a = parcela(0);
-    const b = parcela(1);
-    const c = parcela(2);
-    expect(a.lado).toBe(-1);
-    expect(b.lado).toBe(1);
-    expect(c.x).toBeGreaterThan(a.x);
-    expect(limitesCiudad(20).maxX).toBeGreaterThan(limitesCiudad(2).maxX);
+    expect(a.manzana).toEqual([1, 0]);
+    expect(a.normal).toEqual({ x: -1, z: 0 });
+    expect(parcela(1).cara).toBe(a.cara);
+    expect(parcela(2).cara).not.toBe(a.cara);
+    // Con más restaurantes aparecen más manzanas y calles.
+    const poca = trazado(2);
+    const mucha = trazado(40);
+    expect(mucha.manzanas.length).toBeGreaterThan(poca.manzanas.length);
+    expect(mucha.limites.maxX - mucha.limites.minX + mucha.limites.maxZ - mucha.limites.minZ).toBeGreaterThan(
+      poca.limites.maxX - poca.limites.minX + poca.limites.maxZ - poca.limites.minZ,
+    );
+    expect(poca.manzanas.find((m) => m.i === 0 && m.k === 0)?.tipo).toBe('plaza');
+    expect(poca.manzanas.some((m) => m.tipo === 'barrio')).toBe(true);
+    // Puertas: en la acera, dentro de la zona por la que se anda y fuera de los edificios.
+    for (const [n, t] of [[2, poca], [40, mucha]] as const) {
+      for (let i = 0; i < n; i += 1) {
+        const e = parcela(i);
+        const l = t.limites;
+        expect(e.puerta.x).toBeGreaterThan(l.minX);
+        expect(e.puerta.x).toBeLessThan(l.maxX);
+        expect(e.puerta.z).toBeGreaterThan(l.minZ);
+        expect(e.puerta.z).toBeLessThan(l.maxZ);
+        const c = e.caja;
+        expect(e.puerta.x > c.minX && e.puerta.x < c.maxX && e.puerta.z > c.minZ && e.puerta.z < c.maxZ).toBe(false);
+      }
+    }
     expect(junto(a, a.puerta.x, a.puerta.z)).toBe(true);
     expect(junto(a, a.puerta.x + 10, a.puerta.z)).toBe(false);
-    // Las puertas quedan dentro de la calle por la que se anda.
-    const l = limitesCiudad(2);
-    for (const e of [a, b, ...CIUDAD.trabajos.map((t) => edificioTrabajo(t))]) {
-      expect(Math.abs(e.puerta.z)).toBeLessThanOrEqual(l.maxZ);
-    }
   });
 
   it('un jugador come como cliente: paga de su cartera, se inspira y reseña', () => {

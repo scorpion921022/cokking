@@ -30,7 +30,7 @@ export class SalaCiudad extends Room {
     this.onMessage('mover', (client: Client, m: { x: number; z: number; rumbo: number; andando: boolean }) => {
       const p = this.paseantes.get(client.sessionId);
       if (!p || !m || ![m.x, m.z, m.rumbo].every(Number.isFinite)) return;
-      const l = limitesCiudad(this.parcelas.length);
+      const l = limitesCiudad(Math.max(0, ...this.parcelas.map((x) => x.parcela + 1)));
       p.x = Math.min(l.maxX, Math.max(l.minX, m.x));
       p.z = Math.min(l.maxZ, Math.max(l.minZ, m.z));
       p.rumbo = m.rumbo;

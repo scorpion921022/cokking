@@ -27,6 +27,8 @@ export type JugadorSala = {
   conectado: boolean;
   /** Ritmo de trabajo (1, o más si viene inspirado de comer fuera). */
   ritmo: number;
+  /** Ha salido a la calle: sigue siendo socio y la sala sigue viva, pero no está en el local. */
+  fuera: boolean;
 };
 
 /** Reseña que un cliente jugador tiene que dejar al terminar. */
@@ -63,7 +65,8 @@ export type Intencion =
   | { t: 'abrir' }
   | { t: 'siguienteDia' }
   | { t: 'gestion'; accion: string; valor: string }
-  | { t: 'resenar'; estrellas: number };
+  | { t: 'resenar'; estrellas: number }
+  | { t: 'calle'; fuera: boolean };
 
 export type FaseSala = 'jugando' | 'resumen' | 'quiebra';
 
@@ -76,7 +79,7 @@ export type Instantanea = {
   mesas?: Mesa[];
   clientes?: (Omit<Cliente, 'tipo'> & { tipo: string })[];
   bots?: { empleado: Restaurant['plantilla']['bots'][number]['empleado']; x: number; z: number; rumbo: number; mano: Objeto | null; andando: boolean; trabajando: boolean; texto: string }[];
-  jugadores?: { id: string; cuenta: string; nombre: string; color: number; x: number; z: number; rumbo: number; andando: boolean; trabajando: boolean; mano: Objeto | null; conectado: boolean; inspirado: boolean }[];
+  jugadores?: { id: string; cuenta: string; nombre: string; color: number; x: number; z: number; rumbo: number; andando: boolean; trabajando: boolean; mano: Objeto | null; conectado: boolean; inspirado: boolean; fuera: boolean }[];
   visitantes?: { id: string; nombre: string; clienteId: number; pedido: string[]; pendiente: ResenaPendiente | null; terminado: boolean; pagado: number }[];
 };
 
@@ -129,6 +132,7 @@ export class Sala {
       previo.actor.id = id;
       previo.conectado = true;
       previo.ritmo = Math.max(previo.ritmo, ritmo);
+      previo.fuera = false;
       this.jugadores.set(id, previo);
       return previo;
     }
@@ -150,6 +154,7 @@ export class Sala {
       trabajando: false,
       conectado: true,
       ritmo,
+      fuera: false,
     };
     this.jugadores.set(id, j);
     if (this.partida.jornada) this.prepararJornada(this.jornada);
@@ -280,6 +285,25 @@ export class Sala {
       }
       return null;
     }
+    if (m.t === 'calle') {
+      // Salir a la calle con algo en las manos no vale: se quedaría colgado.
+      if (m.fuera && j.actor.mano) {
+        this.avisar(j, 'Deja lo que llevas antes de salir');
+        return null;
+      }
+      j.fuera = Boolean(m.fuera);
+      j.usando = null;
+      if (!j.fuera) {
+        // Vuelve a entrar por la puerta.
+        const p = this.partida.layout.puerta;
+        j.x = p.x;
+        j.z = this.partida.layout.sala.maxZ - 0.6;
+        j.rumbo = 0;
+      }
+      return null;
+    }
+    // Desde la calle solo se gestiona (el panel sigue a mano) o se pasa de día.
+    if (j.fuera && m.t !== 'gestion' && m.t !== 'abrir') return null;
     if (this.fase !== 'jugando') return null;
     const r = this.jornada;
     switch (m.t) {
@@ -332,10 +356,10 @@ export class Sala {
   tick(dt: number): EventoJuego[] {
     if (this.fase === 'jugando') {
       const r = this.jornada;
-      r.jugadores = [...this.jugadores.values()].filter((j) => j.conectado).map((j) => ({ x: j.x, z: j.z }));
+      r.jugadores = [...this.jugadores.values()].filter((j) => j.conectado && !j.fuera).map((j) => ({ x: j.x, z: j.z }));
       for (const j of this.jugadores.values()) {
         j.trabajando = false;
-        if (j.usando && j.conectado) j.trabajando = r.como(j.actor, () => r.usar(j.usando!, dt * j.ritmo));
+        if (j.usando && j.conectado && !j.fuera) j.trabajando = r.como(j.actor, () => r.usar(j.usando!, dt * j.ritmo));
       }
       r.update(dt);
       const nuevos = r.sacarEventos();
@@ -412,6 +436,7 @@ export class Sala {
         mano: j.actor.mano,
         conectado: j.conectado,
         inspirado: j.ritmo > 1,
+        fuera: j.fuera,
       })),
       visitantes: [...this.visitantes.values()].map((v) => ({
         id: v.id,

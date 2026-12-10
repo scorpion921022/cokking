@@ -75,7 +75,7 @@
 
       <section id="pantalla-inicio" class="pantalla">
         <div class="tarjeta">
-          <p class="sobretitulo">Fase 4 · Ciudad compartida</p>
+          <p class="sobretitulo">Ciudad viva · en línea</p>
           <h1>Fogones Online</h1>
           <p class="lema">Tu primer local: compra en el mercado, elige el menú y sus precios, cocina y cobra. Con lo que ganes, compra licencias, contrata personal, mejora la cocina y amplía el local.</p>
           <div class="recetas">
@@ -94,7 +94,8 @@
             <button id="boton-continuar" type="button" class="boton-principal" hidden>Continuar</button>
             <button id="boton-empezar" type="button" class="boton-principal">Abrir el restaurante</button>
           </div>
-          <button id="boton-equipo" type="button" class="boton-equipo" hidden>🏙️ Jugar en línea <small>la ciudad, tu equipo y los restaurantes de los demás</small></button>
+          <button id="boton-equipo" type="button" class="boton-equipo" hidden>🏙️ Entrar a jugar <small>tu restaurante, tu equipo y la ciudad de todos</small></button>
+          <p id="sin-servidor" class="equipo-error" hidden>Buscando el servidor de Fogones… Este juego es en línea: ábrelo desde la dirección del servidor (por ejemplo <code>http://IP-del-servidor:2567</code>).</p>
         </div>
       </section>
 
@@ -104,15 +105,27 @@
           <h2 id="equipo-titulo">Entra con tu cuenta</h2>
           <div id="equipo-cuerpo"></div>
           <p id="equipo-error" class="equipo-error" role="alert" hidden></p>
-          <button id="equipo-volver" type="button" class="boton-texto">← Volver a jugar solo</button>
+          <button id="equipo-volver" type="button" class="boton-texto">← Volver al inicio</button>
         </div>
       </section>
 
       <div id="placa-equipo" class="placa-equipo" hidden>
         <span id="equipo-info"></span>
-        <button id="boton-invitar" type="button">Invitar</button>
+        <button id="boton-calle" type="button" title="Salir por la puerta a la calle">🏙️ Calle</button>
+        <button id="boton-invitar" type="button">Invitar socio</button>
         <button id="boton-salir-equipo" type="button" class="secundario">Salir</button>
       </div>
+      <!-- Invitar a un socio desde el juego y avisos de invitación -->
+      <section id="pantalla-invitar" class="pantalla" hidden>
+        <div class="tarjeta equipo">
+          <p class="sobretitulo">Invitar socio</p>
+          <h2 id="invitar-titulo">Tu equipo</h2>
+          <div id="invitar-cuerpo"></div>
+          <p id="invitar-error" class="equipo-error" role="alert" hidden></p>
+          <button id="invitar-cerrar" type="button" class="boton-texto">Cerrar <kbd>Esc</kbd></button>
+        </div>
+      </section>
+      <div id="invitaciones" class="invitaciones" aria-live="polite"></div>
       <div id="aviso-red" class="aviso-red" hidden>Se ha cortado la conexión. Reconectando…</div>
 
       <!-- Fase 4: la ciudad -->
@@ -123,6 +136,7 @@
           <small id="ciudad-inspirado" hidden>✨ Inspirado</small>
         </div>
         <button id="ciudad-mapa" type="button" class="boton-gestion">Mapa <kbd>M</kbd></button>
+        <button id="ciudad-local" type="button" class="placa ciudad-local" title="Ir a la puerta de tu restaurante" hidden></button>
         <button id="ciudad-salir" type="button" class="boton-gestion secundario">Salir</button>
       </section>
       <div id="pista-ciudad" class="pista-ciudad" hidden></div>
