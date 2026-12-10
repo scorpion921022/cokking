@@ -33,6 +33,7 @@ export function aplicarJornada(r: Restaurant, s: Instantanea, yo: string): void 
     r.fase = s.jornada.fase;
     r.tiempo = s.jornada.tiempo;
     r.tiempoFase = s.jornada.tiempoFase;
+    r.turnoNoche = !!s.jornada.noche;
     if (s.jornada.stats) Object.assign(r.stats, s.jornada.stats);
     r.resenas.splice(0, r.resenas.length, ...s.jornada.resenas);
   }

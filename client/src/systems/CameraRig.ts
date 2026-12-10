@@ -38,7 +38,7 @@ export class CameraRig {
   /** Ajusta el encuadre al tamaño del local (al ampliar se aleja y se centra). */
   ajustarLocal(minX: number, maxX: number): void {
     this.centroLocal.x = (minX + maxX) / 2;
-    this.escala = THREE.MathUtils.clamp((maxX - minX) / 13, 1, 1.6);
+    this.escala = THREE.MathUtils.clamp((maxX - minX) / 13, 1, 2);
   }
 
   girar(pasos: number): void {

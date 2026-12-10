@@ -2,7 +2,25 @@
 
 Juego web de restaurante multijugador: cocina en tiempo real, gestión del local y una ciudad compartida con otros jugadores. El diseño completo está en [`docs/GDD-Fogones-Online.pdf`](docs/GDD-Fogones-Online.pdf).
 
-## Estado: Fase 5 – Economía entre jugadores
+## Estado: Fase 6 – Bar y coctelería
+
+![El bar de noche](docs/capturas/fase6-noche.png)
+
+El restaurante crece hacia la noche:
+
+- **Barra de bar** (pestaña *Local*, 350 €, local mediano): sala nueva con taburetes, neón y sus estaciones: copas, estante de botellas, fruta y endulzantes, máquina de hielo, licuadora y coctelera.
+- **Minijuego de cócteles**: coge una copa, echa los ingredientes en el orden del ticket y, según la receta, sírvelo directo, **agítalo** (mantén `Espacio` y suelta en la zona verde) o pásalo por la **licuadora** antes de que se agüe.
+- Licencias **Coctelería** (cuba libre, mojito, daiquiri, piña colada) y **Coctelería de autor** (4★: canchánchara, mulata).
+- **Turno de noche**: tras el servicio, si hay bebidas de bar en el menú, abre el bar dos minutos con **clientes de bar** que solo beben y se sientan en la barra.
+- Nuevo puesto **bartender** (bot o jugador contratado): atiende la barra y prepara todos los cócteles.
+
+Diseño y detalles: [`docs/fase-6-diseno.md`](docs/fase-6-diseno.md).
+
+| Preparando cócteles | Comprar la barra |
+|---|---|
+| ![Barra](docs/capturas/fase6-barra.png) | ![Local](docs/capturas/fase6-local.png) |
+
+### Lo de la fase 5 (sigue igual)
 
 ![Tablón de empleo en la plaza](docs/capturas/fase5-plaza.png)
 

@@ -14,6 +14,7 @@ export const ACCIONES_GESTION = [
   'mejora',
   'decoracion',
   'ampliar',
+  'barra',
   'contratar',
   'despedir',
   'mover',
@@ -55,6 +56,8 @@ export function aplicarGestion(p: Partida, accion: string, valor: string): Resul
       return compra(p.comprarDecoracion(valor), 'Decoración colocada');
     case 'ampliar':
       return compra(p.ampliar(), '¡Local ampliado!');
+    case 'barra':
+      return compra(p.comprarBarra(), '¡Barra de bar instalada! Esta noche abre el bar');
     case 'contratar':
       return compra(p.contratar(valor), 'Contratado: empieza ya');
     case 'despedir':

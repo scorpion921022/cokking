@@ -1,6 +1,7 @@
 import { posicionMesa, type Colocacion } from './Colocacion';
 import type { Inventario } from './Inventario';
 import { Plantilla } from './Personal';
+import { costeBotella, licuadoAguado, motivoNoListo, nombreBotella, nuevaCopa, penalizacionCoctel, recetaDelCoctel } from './Bar';
 import {
   ESTADOS_COCINADOS,
   NOMBRE_INGREDIENTE,
@@ -15,6 +16,7 @@ import type {
   Balance,
   Bebida,
   Cliente,
+  Coctel,
   Empleado,
   Estacion,
   EventoJuego,
@@ -32,7 +34,8 @@ import type {
   TipoIngrediente,
 } from './types';
 
-export type FaseJornada = 'preparacion' | 'servicio' | 'ultimos' | 'cerrado';
+/** `noche`: turno de bar (fase 6), después del servicio, solo con clientes de bar. */
+export type FaseJornada = 'preparacion' | 'servicio' | 'ultimos' | 'noche' | 'cerrado';
 
 /** Efecto de mejoras, mobiliario y decoración (GDD sección 9). */
 export type Modificadores = {
@@ -67,6 +70,8 @@ export type ContextoJornada = {
   personal?: Empleado[];
   /** Mesas movidas en el modo edición. */
   colocacion?: Colocacion;
+  /** Fase 6: barra de bar comprada (sala del bar, taburetes y turno de noche). */
+  barra?: boolean;
 };
 
 /** Quien tiene las manos: el jugador o un empleado bot. */
@@ -81,6 +86,12 @@ export type Estadisticas = {
   incendios: number;
   /** Lo que costaron las bebidas servidas (se paga al sacarlas). */
   costeBebidas: number;
+  /** Fase 6: cócteles servidos hoy. */
+  cocteles: number;
+  /** Fase 6: clientes del turno de noche que pagaron. */
+  clientesBar: number;
+  /** Fase 6: ventas + propinas del turno de noche. */
+  ventasBar: number;
 };
 
 const COLORES_CAMISA = [0x3f7fbf, 0xc44d58, 0x5a9e6f, 0xe0a13a, 0x8a5bb5, 0x2f9c9c, 0xd16b9e, 0x6b6b6b];
@@ -98,7 +109,7 @@ export class Restaurant {
   readonly tiposCliente: TipoCliente[];
   /** Reseñas de hoy. */
   readonly resenas: Resena[] = [];
-  readonly stats: Estadisticas = { atendidos: 0, perdidos: 0, ventas: 0, propinas: 0, platosQuemados: 0, incendios: 0, costeBebidas: 0 };
+  readonly stats: Estadisticas = { atendidos: 0, perdidos: 0, ventas: 0, propinas: 0, platosQuemados: 0, incendios: 0, costeBebidas: 0, cocteles: 0, clientesBar: 0, ventasBar: 0 };
   readonly mesas: Mesa[] = [];
   readonly plantilla: Plantilla;
   readonly jugador: Actor = { mano: null };
@@ -122,6 +133,8 @@ export class Restaurant {
   tiempoFase = 0;
   /** Segundos de servicio transcurridos. */
   tiempo = 0;
+  /** Fase 6: el turno de noche ya empezó hoy (o terminó). */
+  turnoNoche = false;
 
   private eventos: EventoJuego[] = [];
   private siguienteCliente: number;
@@ -136,25 +149,30 @@ export class Restaurant {
     this.recetas = balance.recetas as Receta[];
     this.procesos = balance.procesos as Proceso[];
     this.tiposCliente = balance.clientes.tipos;
-    this.estaciones = layout.estaciones.map((e) => ({
+    this.estaciones = layout.estaciones.map((e) => this.nuevaEstacion(e));
+    this.sincronizarLocal();
+    this.siguienteCliente = balance.jornada.primerClienteSegundos;
+    this.plantilla = new Plantilla(this);
+  }
+
+  private nuevaEstacion(e: { id: string; tipo: string; x: number; z: number }): Estacion {
+    return {
       id: e.id,
       tipo: e.tipo as TipoEstacion,
       nombre: (e as { nombre?: string }).nombre,
       x: e.x,
       z: e.z,
       ingredientes: ((e as { ingredientes?: string[] }).ingredientes ?? []) as TipoIngrediente[],
+      botellas: (e as { botellas?: string[] }).botellas ?? [],
       seleccion: 0,
       objeto: null,
-      pila: e.tipo === 'platos' ? balance.estaciones.platosLimpiosIniciales : 0,
+      pila: e.tipo === 'platos' ? this.balance.estaciones.platosLimpiosIniciales : 0,
       progreso: 0,
       segundosQuemado: 0,
       enLlamas: false,
       extincion: 0,
       tieneExtintor: e.tipo === 'extintor',
-    }));
-    this.sincronizarLocal();
-    this.siguienteCliente = balance.jornada.primerClienteSegundos;
-    this.plantilla = new Plantilla(this);
+    };
   }
 
   get mods(): Modificadores {
@@ -175,6 +193,32 @@ export class Restaurant {
       }
       this.mesas.push({ id: m.id, x: p.x, z: p.z, platos: [], bebidas: [], clienteId: null, acceso: m.acceso ?? [] });
     }
+    if (this.ctx.barra) {
+      // Fase 6: la sala del bar (estaciones y taburetes).
+      for (const e of this.layout.bar.estaciones) if (!this.estacion(e.id)) this.estaciones.push(this.nuevaEstacion(e));
+      for (const t of this.layout.bar.taburetes) {
+        if (!this.mesa(t.id)) this.mesas.push({ id: t.id, x: t.x, z: t.z, platos: [], bebidas: [], clienteId: null, acceso: [], barra: true });
+      }
+    }
+  }
+
+  get cfgBar(): Balance['bar'] {
+    return this.balance.bar;
+  }
+
+  /** Bebidas que sirve la máquina (las del menú que no son cócteles). */
+  get bebidasMaquina(): Receta[] {
+    return this.bebidasMenu.filter((r) => !r.coctel);
+  }
+
+  /** Bebidas de bar del menú: las que piden de noche. */
+  get bebidasBar(): Receta[] {
+    return this.bebidasMenu.filter((r) => r.deBar);
+  }
+
+  /** ¿Abre el bar esta noche? Hace falta la barra y alguna bebida de bar en el menú. */
+  get abreBar(): boolean {
+    return !!this.ctx.barra && this.bebidasBar.length > 0;
   }
 
   /** Ejecuta una acción en nombre de otro actor (un empleado bot). */
@@ -217,6 +261,7 @@ export class Restaurant {
     if (this.fase === 'preparacion') return Math.max(0, j.segundosPreparacion - this.tiempoFase);
     if (this.fase === 'servicio') return Math.max(0, this.duracion - this.tiempo);
     if (this.fase === 'ultimos') return Math.max(0, j.segundosGraciaCierre - this.tiempoFase);
+    if (this.fase === 'noche') return Math.max(0, this.cfgBar.duracionNoche - this.tiempoFase);
     return 0;
   }
 
@@ -271,7 +316,7 @@ export class Restaurant {
     if (this.terminada) return;
     const estacion = this.estacion(id);
     if (estacion) {
-      if (estacion.tipo === 'dispensador' || estacion.tipo === 'bebidas') this.tomarDe(id, estacion.seleccion);
+      if (estacion.tipo === 'dispensador' || estacion.tipo === 'bebidas' || estacion.tipo === 'botellero') this.tomarDe(id, estacion.seleccion);
       else this.interactuarEstacion(estacion);
       return;
     }
@@ -285,6 +330,10 @@ export class Restaurant {
     const e = this.estacion(id);
     if (e?.tipo === 'bebidas') {
       this.tomarBebida(e, indice);
+      return;
+    }
+    if (e?.tipo === 'botellero') {
+      this.echarBotella(e, indice);
       return;
     }
     if (!e || e.tipo !== 'dispensador') return;
@@ -328,7 +377,7 @@ export class Restaurant {
   /** Máquina de bebidas: da el vaso elegido (se paga su coste) o recoge uno que sobra. */
   private tomarBebida(e: Estacion, indice: number): void {
     const mano = this.enMano;
-    const bebidas = this.bebidasMenu;
+    const bebidas = this.bebidasMaquina;
     if (mano?.clase === 'bebida') {
       const receta = this.recetas.find((r) => r.bebida === mano.tipo);
       const coste = receta?.coste ?? 0;
@@ -352,6 +401,122 @@ export class Restaurant {
     this.ctx.cuenta.caja -= coste;
     this.stats.costeBebidas += coste;
     this.tomar({ clase: 'bebida', tipo: receta.bebida! });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bar (fase 6)
+
+  /** Echa en la copa que se lleva en la mano un ingrediente de bar (se paga al echarlo). */
+  private echarBotella(e: Estacion, indice: number): void {
+    const id = e.botellas[Math.min(Math.max(0, indice), e.botellas.length - 1)];
+    if (!id) return;
+    e.seleccion = e.botellas.indexOf(id);
+    this.echar(id);
+  }
+
+  private echar(id: string): void {
+    const mano = this.enMano;
+    const cfg = this.cfgBar;
+    if (mano?.clase !== 'coctel') {
+      this.invalido(mano ? 'Eso no es una copa' : 'Coge primero una copa');
+      return;
+    }
+    if (mano.agitado > 0 || mano.licuado > 0) {
+      this.invalido('Ese cóctel ya está terminado');
+      return;
+    }
+    if (mano.pasos.includes(id)) {
+      this.invalido(`Ya lleva ${nombreBotella(cfg, id).toLowerCase()}`);
+      return;
+    }
+    if (mano.pasos.length >= cfg.maxPasos) {
+      this.invalido('La copa está llena');
+      return;
+    }
+    const coste = costeBotella(cfg, id);
+    this.ctx.cuenta.caja -= coste;
+    this.stats.costeBebidas += coste;
+    mano.pasos.push(id);
+    this.emitir({ tipo: 'soltar', objeto: mano });
+  }
+
+  /** Estaciones propias del bar: copas, hielo, coctelera y licuadora. */
+  private interactuarBar(e: Estacion): void {
+    const mano = this.enMano;
+    switch (e.tipo) {
+      case 'copas':
+        if (mano === null) this.tomar(nuevaCopa());
+        else if (mano.clase === 'coctel' && mano.pasos.length === 0) {
+          this.enMano = null;
+          this.emitir({ tipo: 'soltar', objeto: mano });
+        } else this.invalido(mano.clase === 'coctel' ? 'Tira el cóctel a la basura o sírvelo' : 'Tienes las manos ocupadas');
+        return;
+      case 'hielo':
+        this.echar('hielo');
+        return;
+      case 'coctelera':
+      case 'licuadora': {
+        if (mano === null) {
+          if (!e.objeto) {
+            this.invalido(e.tipo === 'coctelera' ? 'Deja aquí una copa con los ingredientes y agita' : 'Deja aquí una copa con los ingredientes');
+            return;
+          }
+          const o = e.objeto;
+          e.objeto = null;
+          this.tomar(o);
+          return;
+        }
+        if (mano.clase !== 'coctel') {
+          this.invalido('Aquí solo van cócteles');
+          return;
+        }
+        if (e.objeto) {
+          this.invalido('Está ocupada');
+          return;
+        }
+        if (!mano.pasos.length) {
+          this.invalido('Primero echa los ingredientes');
+          return;
+        }
+        e.objeto = mano;
+        this.enMano = null;
+        this.emitir({ tipo: 'soltar', objeto: mano });
+        return;
+      }
+    }
+  }
+
+  /** Mantener Espacio en la coctelera: agitar. Soltar en el momento justo es el minijuego. */
+  private agitar(e: Estacion, dt: number): boolean {
+    if (e.objeto?.clase !== 'coctel' || this.enMano) return false;
+    const cfg = this.cfgBar;
+    e.objeto.agitado = Math.min(cfg.agitadoMaximo, e.objeto.agitado + dt / cfg.segundosAgitar);
+    this.emitir({ tipo: 'cortando' });
+    return true;
+  }
+
+  private servirCoctel(cliente: Cliente, mesa: Mesa, copa: Coctel): void {
+    const motivo = motivoNoListo(this.cfgBar, copa, this.recetas);
+    if (motivo) {
+      this.invalido(motivo);
+      return;
+    }
+    const receta = recetaDelCoctel(copa, this.recetas)!;
+    if (!this.pendientes(cliente).includes(receta.id)) {
+      cliente.equivocado = true;
+      this.emitir({ tipo: 'platoEquivocado', clienteId: cliente.id });
+      this.invalido(`No han pedido ${receta.nombre.toLowerCase()}`);
+      return;
+    }
+    const base = this.calcularCalidad(receta, null, this.tiempo - cliente.pedidoEn);
+    const calidad = Math.max(0, base - penalizacionCoctel(this.cfgBar, copa, receta).puntos);
+    cliente.servidos.push({ recetaId: receta.id, calidad, quemado: false });
+    mesa.bebidas.push(receta.bebida ?? receta.id);
+    this.enMano = null;
+    this.stats.cocteles += 1;
+    this.emitir({ tipo: 'coctel', recetaId: receta.id, calidad });
+    this.emitir({ tipo: 'servido', clienteId: cliente.id, calidad });
+    this.empezarAComerSiEstaTodo(cliente);
   }
 
   /** Tecla Espacio mantenida: cortar, fregar o apagar fuego. Devuelve si hubo progreso. */
@@ -386,6 +551,8 @@ export class Restaurant {
       }
       return true;
     }
+
+    if (e.tipo === 'coctelera') return this.agitar(e, dt);
 
     if (e.tipo === 'fregadero' && e.pila > 0 && this.enMano === null) {
       this.emitir({ tipo: 'fregando' });
@@ -422,6 +589,15 @@ export class Restaurant {
     }
 
     switch (e.tipo) {
+      case 'copas':
+      case 'hielo':
+      case 'coctelera':
+      case 'licuadora':
+        this.interactuarBar(e);
+        return;
+      case 'botellero':
+        this.echarBotella(e, e.seleccion);
+        return;
       case 'platos': {
         if (mano === null) {
           if (e.pila <= 0) {
@@ -474,6 +650,10 @@ export class Restaurant {
           this.emitir({ tipo: 'soltar', objeto: mano });
         } else if (mano.clase === 'plato' && !mano.sucio && mano.contenido.length > 0) {
           mano.contenido = [];
+          this.emitir({ tipo: 'soltar', objeto: mano });
+        } else if (mano.clase === 'coctel' && mano.pasos.length > 0) {
+          // Se vacía la copa y se conserva para empezar otra vez.
+          Object.assign(mano, nuevaCopa());
           this.emitir({ tipo: 'soltar', objeto: mano });
         } else {
           this.invalido('Eso no va a la basura');
@@ -557,7 +737,7 @@ export class Restaurant {
         this.invalido('Devuelve el extintor a su armario');
         return;
       }
-      if (mano.clase === 'bebida' && e.tipo !== 'pase' && e.tipo !== 'encimera') {
+      if ((mano.clase === 'bebida' || mano.clase === 'coctel') && e.tipo !== 'pase' && e.tipo !== 'encimera') {
         this.invalido('Deja la bebida en el pase o en una encimera');
         return;
       }
@@ -628,6 +808,10 @@ export class Restaurant {
       case 'esperandoComida': {
         if (mano?.clase === 'bebida') {
           this.servirBebida(cliente, mesa, mano);
+          return;
+        }
+        if (mano?.clase === 'coctel') {
+          this.servirCoctel(cliente, mesa, mano);
           return;
         }
         if (mano?.clase !== 'plato') {
@@ -713,6 +897,10 @@ export class Restaurant {
     this.stats.ventas += cuenta;
     this.stats.propinas += propina;
     this.stats.atendidos += 1;
+    if (c.tipo.deNoche) {
+      this.stats.clientesBar += 1;
+      this.stats.ventasBar += total;
+    }
     this.emitir({ tipo: 'cobrado', clienteId: c.id, total, propina });
     const [estrellas, motivo] = this.valorar(c);
     this.resenar(c, estrellas, motivo);
@@ -798,6 +986,7 @@ export class Restaurant {
       const f = this.estaciones.find((e) => e.tipo === 'fregadero');
       if (f && f.pila > 0) this.fregar(f, dt * this.mods.fregado * 0.5);
     }
+    this.actualizarLicuadoras(dt);
     this.plantilla.update(dt);
 
     switch (this.fase) {
@@ -813,8 +1002,51 @@ export class Restaurant {
       case 'ultimos':
         this.tiempo += dt;
         this.actualizarClientes(dt);
-        if (this.clientes.length === 0 || this.tiempoFase >= this.balance.jornada.segundosGraciaCierre) this.cerrar();
+        if (this.clientes.length === 0 || this.tiempoFase >= this.balance.jornada.segundosGraciaCierre) {
+          if (!this.turnoNoche && this.abreBar) this.empezarNoche();
+          else this.cerrar();
+        }
         return;
+      case 'noche':
+        this.tiempo += dt;
+        this.actualizarLlegadasNoche();
+        this.actualizarClientes(dt);
+        if (this.tiempoFase >= this.cfgBar.duracionNoche) this.empezarUltimos();
+        return;
+    }
+  }
+
+  /** Fase 6: tras el servicio, el bar abre su turno de noche (solo clientes de bar). */
+  private empezarNoche(): void {
+    // Los que quedaban esperando la comida se van (la cocina ha cerrado).
+    for (const c of [...this.clientes]) {
+      if (c.fase === 'comiendo' || c.fase === 'esperandoCuenta') this.cobrar(c);
+      else if (c.fase === 'esperandoComida') this.enfadar(c);
+    }
+    this.fase = 'noche';
+    this.turnoNoche = true;
+    this.tiempoFase = 0;
+    this.siguienteCliente = this.tiempo + 2;
+    this.emitir({ tipo: 'abreBar' });
+  }
+
+  private actualizarLlegadasNoche(): void {
+    if (this.tiempo < this.siguienteCliente) return;
+    const tipo = this.tiposCliente.find((t) => t.deNoche);
+    if (tipo) this.crearCliente(undefined, tipo.id);
+    const variacion = 1 + (this.rng() * 2 - 1) * this.balance.jornada.variacionIntervalo;
+    this.siguienteCliente = this.tiempo + (this.cfgBar.intervaloNoche * variacion) / this.afluencia;
+  }
+
+  /** La licuadora trabaja sola; si se deja demasiado, el cóctel se agua. */
+  private actualizarLicuadoras(dt: number): void {
+    for (const e of this.estaciones) {
+      if (e.tipo !== 'licuadora' || e.objeto?.clase !== 'coctel') continue;
+      const c = e.objeto;
+      const antes = c.licuado;
+      c.licuado += dt / this.cfgBar.segundosLicuar;
+      if (antes < 1 && c.licuado >= 1) this.emitir({ tipo: 'cocinado', estacionId: e.id });
+      if (!licuadoAguado(this.cfgBar, { ...c, licuado: antes }) && licuadoAguado(this.cfgBar, c)) this.emitir({ tipo: 'quemado', estacionId: e.id });
     }
   }
 
@@ -896,8 +1128,10 @@ export class Restaurant {
   /** Tipos de cliente que pueden aparecer ahora mismo. */
   tiposDisponibles(): TipoCliente[] {
     const avance = this.tiempo / this.duracion;
+    const noche = this.fase === 'noche';
     return this.tiposCliente.filter(
       (t) =>
+        !!t.deNoche === noche &&
         t.desdeDia <= this.ctx.dia &&
         this.ctx.reputacion >= t.reputacionMinima &&
         this.ambiente >= (t.ambienteMinimo ?? 0) &&
@@ -919,7 +1153,7 @@ export class Restaurant {
   /** Crea un cliente en la puerta. Expuesto para pruebas deterministas. */
   crearCliente(recetas?: string[], tipoId?: string, jugador?: string): Cliente {
     const tipo = tipoId ? this.tiposCliente.find((t) => t.id === tipoId)! : this.elegirTipo();
-    const pedido = recetas ?? this.pedidoAlAzar(tipo.comensales);
+    const pedido = recetas ?? (tipo.deNoche ? this.pedidoBar() : this.pedidoAlAzar(tipo.comensales));
     const puerta = this.layout.puerta;
     const cola = this.clientes.filter((c) => c.fase === 'cola').length;
     const comodidad = 1 + this.mods.paciencia + this.ambiente * this.balance.ambiente.pacienciaPorPunto;
@@ -965,8 +1199,22 @@ export class Restaurant {
     return pedido;
   }
 
+  /** Cliente de bar: una bebida de bar y, a veces, otra. */
+  private pedidoBar(): string[] {
+    const bar = this.bebidasBar.length ? this.bebidasBar : this.bebidasMenu;
+    if (!bar.length) return [this.comidasMenu[0]?.id ?? this.recetas[0].id];
+    const elegir = () => bar[Math.floor(this.rng() * bar.length)].id;
+    const pedido = [elegir()];
+    if (this.rng() < this.cfgBar.segundaBebida) pedido.push(elegir());
+    return pedido;
+  }
+
   private sentarSiHayMesa(cliente: Cliente): boolean {
-    const mesa = this.mesas.find((m) => m.clienteId === null && m.platos.length === 0 && m.bebidas.length === 0);
+    const libre = (m: Mesa) => m.clienteId === null && m.platos.length === 0 && m.bebidas.length === 0;
+    // Los clientes de bar prefieren la barra; el resto nunca se sienta en ella.
+    const mesa = cliente.tipo.deNoche
+      ? (this.mesas.find((m) => m.barra && libre(m)) ?? this.mesas.find((m) => !m.barra && libre(m)))
+      : this.mesas.find((m) => !m.barra && libre(m));
     if (!mesa) return false;
     mesa.clienteId = cliente.id;
     cliente.mesaId = mesa.id;
@@ -1105,7 +1353,7 @@ export class Restaurant {
     const cfg = this.balance.calidad;
     let calidad = 100;
     if (plato && platoQuemado(plato)) calidad -= cfg.penalizacionQuemado;
-    const objetivo = Math.max(1, receta.componentes.length) * cfg.segundosObjetivoPorPaso;
+    const objetivo = Math.max(1, receta.componentes.length, receta.coctel?.pasos.length ?? 0) * cfg.segundosObjetivoPorPaso;
     calidad -= Math.min(cfg.penalizacionTardeMaxima, Math.max(0, espera - objetivo) * cfg.penalizacionPorSegundoTarde);
     return Math.max(0, Math.round(calidad));
   }

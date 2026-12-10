@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Colocacion } from '../sim/Colocacion';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Estacion, Layout, Mesa, Objeto } from '../sim/types';
-import { crearMallaBebida, crearMallaObjeto, firmaObjeto, muestraIngrediente } from './ItemMesh';
+import { crearMallaBebida, crearMallaCopa, crearMallaObjeto, firmaObjeto, muestraIngrediente } from './ItemMesh';
 import { PALETA, geo, malla, mat } from './materials';
 
 /** Caja de colisión en el plano XZ. */
@@ -37,12 +37,28 @@ type VistaEstacion = {
   burbujas?: THREE.Group;
   /** Altura de la superficie donde se apoyan los objetos. */
   alturaTope: number;
+  /** Fase 6: coctelera o vaso de la licuadora (se mueven al trabajar). */
+  agitador?: THREE.Object3D;
+  ultimoAgitado?: number;
+};
+
+/** Color de las botellas del bar (fase 6). */
+const COLOR_BOTELLA_3D: Record<string, string> = {
+  ron: '#b8741f',
+  cola: '#3a1a10',
+  pina: '#f0c43a',
+  coco: '#f2ece0',
+  cacao: '#5a2f1a',
+  lima: '#79b83a',
+  menta: '#3f9a4a',
+  azucar: '#efe9dc',
+  miel: '#d99a1c',
 };
 
 type VistaMesa = { mesa: Mesa; grupo: THREE.Group; huecos: Hueco[]; vasos: THREE.Group; firmaVasos: string };
 
 /** Lo que la partida ha comprado y cambia el aspecto del local. */
-export type AspectoLocal = { ampliado: boolean; decoracion: string[]; mobiliario: number; colocacion?: Colocacion };
+export type AspectoLocal = { ampliado: boolean; decoracion: string[]; mobiliario: number; colocacion?: Colocacion; barra?: boolean };
 
 type Pared = { malla: THREE.Mesh; material: THREE.MeshStandardMaterial; normal: THREE.Vector3 };
 
@@ -60,6 +76,11 @@ export class KitchenView {
   private readonly texturas: THREE.Texture[] = [];
 
   private readonly minX: number;
+  /** Pared este: la del bar si hay barra (fase 6). */
+  private readonly maxX: number;
+  /** Luces del bar: más fuertes de noche. */
+  private readonly lucesBar: THREE.PointLight[] = [];
+  private neon: THREE.MeshStandardMaterial | null = null;
 
   constructor(
     private readonly layout: Layout,
@@ -67,8 +88,10 @@ export class KitchenView {
     private readonly aspecto: AspectoLocal = { ampliado: false, decoracion: [], mobiliario: 0 },
   ) {
     this.minX = aspecto.ampliado ? layout.ampliacion.minX : layout.sala.minX;
+    this.maxX = aspecto.barra ? layout.bar.maxX : layout.sala.maxX;
     this.crearSuelo();
     this.crearParedes();
+    if (aspecto.barra) this.crearBar();
     for (const e of sim.estaciones) this.crearEstacion(e);
     for (const m of sim.mesas) this.crearMesa(m);
     this.crearDecoracion(sim);
@@ -151,7 +174,29 @@ export class KitchenView {
     }
 
     this.actualizarParedes(camara);
-    void sim;
+    this.actualizarBar(sim, tiempo);
+  }
+
+  /** De noche el bar se enciende; la coctelera tiembla mientras se agita y la licuadora gira. */
+  private actualizarBar(sim: Restaurant, tiempo: number): void {
+    if (!this.aspecto.barra) return;
+    const noche = sim.fase === 'noche' || (sim.turnoNoche && sim.fase !== 'cerrado');
+    for (const l of this.lucesBar) l.intensity += ((noche ? 9 : 2.5) - l.intensity) * 0.05;
+    if (this.neon) this.neon.emissiveIntensity = noche ? 1.6 + Math.sin(tiempo * 3) * 0.15 : 0.5;
+    for (const v of this.estaciones.values()) {
+      if (!v.agitador) continue;
+      const o = v.estacion.objeto;
+      if (v.estacion.tipo === 'coctelera') {
+        const a = o?.clase === 'coctel' ? o.agitado : 0;
+        const moviendo = v.ultimoAgitado !== undefined && a !== v.ultimoAgitado;
+        v.ultimoAgitado = a;
+        v.agitador.position.y = moviendo ? 1.12 + Math.abs(Math.sin(tiempo * 30)) * 0.08 : 1.06;
+        v.agitador.rotation.z = moviendo ? Math.sin(tiempo * 30) * 0.25 : 0;
+        v.agitador.visible = o === null || moviendo;
+      } else {
+        v.agitador.rotation.y = o?.clase === 'coctel' ? tiempo * 25 : 0;
+      }
+    }
   }
 
   /** Grupo 3D de una pieza movible, para arrastrarlo en el modo edición. */
@@ -231,6 +276,36 @@ export class KitchenView {
       this.grupo.add(sala);
     }
 
+    if (this.aspecto.barra) {
+      // Sala del bar: tarima oscura tras la barra y tablones delante.
+      const ancho = this.maxX - s.maxX;
+      const zBarra = this.layout.bar.barra.z;
+      const fondo = this.tablones('#4a3326', '#3d2a1f');
+      fondo.repeat.set(ancho / 2, (zBarra - s.minZ) / 2);
+      const trasBarra = malla(
+        new THREE.PlaneGeometry(ancho, zBarra - s.minZ),
+        new THREE.MeshStandardMaterial({ map: fondo, roughness: 0.7 }),
+        s.maxX + ancho / 2,
+        0.001,
+        (s.minZ + zBarra) / 2,
+        false,
+      );
+      trasBarra.rotation.x = -Math.PI / 2;
+      this.grupo.add(trasBarra);
+      const delante = this.tablones();
+      delante.repeat.set(ancho / 2, (s.maxZ - zBarra) / 2);
+      const sala = malla(
+        new THREE.PlaneGeometry(ancho, s.maxZ - zBarra),
+        new THREE.MeshStandardMaterial({ map: delante, roughness: 0.8 }),
+        s.maxX + ancho / 2,
+        0.001,
+        (zBarra + s.maxZ) / 2,
+        false,
+      );
+      sala.rotation.x = -Math.PI / 2;
+      this.grupo.add(sala);
+    }
+
     // Alfombra de entrada.
     const felpudo = malla(new THREE.BoxGeometry(1.4, 0.02, 0.8), mat('#9e3b2f'), (s.puertaMinX + s.puertaMaxX) / 2, 0.01, s.maxZ - 0.5, false);
     this.grupo.add(felpudo);
@@ -241,7 +316,8 @@ export class KitchenView {
     const alto = 2.4;
     const grosor = 0.2;
     const minX = this.minX;
-    const anchoX = s.maxX - minX + grosor * 2;
+    const maxX = this.maxX;
+    const anchoX = maxX - minX + grosor * 2;
     const fondoZ = s.maxZ - s.minZ;
 
     const pared = (ancho: number, profundo: number, x: number, z: number, normal: THREE.Vector3) => {
@@ -255,9 +331,10 @@ export class KitchenView {
       this.obstaculos.push({ minX: x - ancho / 2, maxX: x + ancho / 2, minZ: z - profundo / 2, maxZ: z + profundo / 2 });
     };
 
-    pared(anchoX, grosor, (minX + s.maxX) / 2, s.minZ - grosor / 2, new THREE.Vector3(0, 0, -1));
+    pared(anchoX, grosor, (minX + maxX) / 2, s.minZ - grosor / 2, new THREE.Vector3(0, 0, -1));
     pared(grosor, fondoZ, minX - grosor / 2, (s.minZ + s.maxZ) / 2, new THREE.Vector3(-1, 0, 0));
-    pared(grosor, fondoZ, s.maxX + grosor / 2, (s.minZ + s.maxZ) / 2, new THREE.Vector3(1, 0, 0));
+    // Con la barra, la pared este del comedor desaparece y la del bar cierra el local.
+    pared(grosor, fondoZ, maxX + grosor / 2, (s.minZ + s.maxZ) / 2, new THREE.Vector3(1, 0, 0));
     if (this.aspecto.ampliado) {
       // La pared vieja se abre hacia la sala nueva; solo queda el tramo de la cocina.
       const a = this.layout.ampliacion.aberturaMinZ;
@@ -266,7 +343,7 @@ export class KitchenView {
     // Fachada con hueco de puerta.
     const izq = s.puertaMinX - (minX - grosor);
     pared(izq, grosor, minX - grosor + izq / 2, s.maxZ + grosor / 2, new THREE.Vector3(0, 0, 1));
-    const der = s.maxX + grosor - s.puertaMaxX;
+    const der = maxX + grosor - s.puertaMaxX;
     pared(der, grosor, s.puertaMaxX + der / 2, s.maxZ + grosor / 2, new THREE.Vector3(0, 0, 1));
 
   }
@@ -414,6 +491,72 @@ export class KitchenView {
         caja = { hx: 0.33, hz: 0.33 };
         break;
       }
+      case 'copas': {
+        mueble('#2d1b14');
+        // Estante con copas boca abajo.
+        grupo.add(malla(geo('estante-copas', () => new THREE.BoxGeometry(0.9, 0.04, 0.3)), mat(PALETA.madera), 0, 1.45, -0.3, false));
+        for (const dx of [-0.3, -0.1, 0.1, 0.3]) {
+          for (const y of [0.92, 1.47]) {
+            const copa = crearMallaCopa([], false);
+            copa.position.set(dx, y, y > 1 ? -0.3 : 0.05);
+            if (y > 1) copa.rotation.x = Math.PI;
+            if (y > 1) copa.position.y = y + 0.26;
+            grupo.add(copa);
+          }
+        }
+        v.alturaTope = 0.92;
+        break;
+      }
+      case 'botellero': {
+        // Estantería de botellas de colores, una por ingrediente.
+        grupo.add(malla(geo('botellero', () => new THREE.BoxGeometry(0.96, 1.9, 0.5)), mat('#4a2c1c'), 0, 0.95, -0.22));
+        for (const y of [0.92, 1.42]) {
+          grupo.add(malla(geo('balda-bot', () => new THREE.BoxGeometry(0.92, 0.03, 0.32)), mat(PALETA.maderaClara), 0, y, 0.12, false));
+        }
+        e.botellas.forEach((id, i) => {
+          const x = -0.36 + (i * 0.72) / Math.max(1, e.botellas.length - 1);
+          const color = COLOR_BOTELLA_3D[id] ?? '#cccccc';
+          for (const y of [0.94, 1.44]) {
+            grupo.add(malla(geo('botella', () => new THREE.CylinderGeometry(0.045, 0.05, 0.26, 8)), mat(color, { rugosidad: 0.2 }), x, y + 0.13, 0.12, false));
+            grupo.add(malla(geo('cuello', () => new THREE.CylinderGeometry(0.015, 0.03, 0.1, 6)), mat(color, { rugosidad: 0.2 }), x, y + 0.31, 0.12, false));
+          }
+        });
+        v.alturaTope = 1.0;
+        caja = { hx: 0.5, hz: 0.4 };
+        break;
+      }
+      case 'hielo': {
+        grupo.add(malla(geo('maquina-hielo', () => new THREE.BoxGeometry(0.9, 1.15, 0.85)), mat('#eef4f6', { rugosidad: 0.35 }), 0, 0.575, 0));
+        grupo.add(malla(geo('hielo-puerta', () => new THREE.BoxGeometry(0.6, 0.3, 0.02)), mat('#9cc7d6', { rugosidad: 0.1 }), 0, 0.8, 0.43, false));
+        for (const [x, z] of [[-0.15, 0.1], [0.05, -0.1], [0.2, 0.12], [-0.05, 0.02]]) {
+          grupo.add(malla(geo('cubito-grande', () => new THREE.BoxGeometry(0.07, 0.07, 0.07)), mat('#e8f7ff', { rugosidad: 0.1 }), x, 1.19, z, false));
+        }
+        v.alturaTope = 1.16;
+        break;
+      }
+      case 'licuadora': {
+        mueble('#2d1b14');
+        grupo.add(malla(geo('licuadora-base', () => new THREE.BoxGeometry(0.26, 0.16, 0.26)), mat('#3a3f45'), 0.25, 1.0, -0.2));
+        const vaso = new THREE.Group();
+        vaso.position.set(0.25, 1.08, -0.2);
+        vaso.add(malla(geo('licuadora-vaso', () => new THREE.CylinderGeometry(0.12, 0.09, 0.32, 8, 1, true)), mat('#d6eef6', { rugosidad: 0.05 }), 0, 0.16, 0, false));
+        vaso.add(malla(geo('licuadora-tapa', () => new THREE.CylinderGeometry(0.125, 0.125, 0.03, 8)), mat('#2a2d33'), 0, 0.33, 0, false));
+        grupo.add(vaso);
+        v.agitador = vaso;
+        v.alturaTope = 0.92;
+        break;
+      }
+      case 'coctelera': {
+        mueble('#2d1b14');
+        const coctelera = new THREE.Group();
+        coctelera.position.set(0.28, 1.06, -0.18);
+        coctelera.add(malla(geo('coctelera', () => new THREE.CylinderGeometry(0.07, 0.055, 0.24, 10)), mat(PALETA.acero, { metal: 0.9, rugosidad: 0.2 }), 0, 0.12, 0));
+        coctelera.add(malla(geo('coctelera-tapa', () => new THREE.CylinderGeometry(0.03, 0.07, 0.08, 10)), mat(PALETA.acero, { metal: 0.9, rugosidad: 0.2 }), 0, 0.28, 0, false));
+        grupo.add(coctelera);
+        v.agitador = coctelera;
+        v.alturaTope = 0.92;
+        break;
+      }
       case 'extintor': {
         grupo.add(malla(geo('soporte-ext', () => new THREE.BoxGeometry(0.1, 1.3, 0.5)), mat('#9f2a20'), -0.2, 0.65, 0));
         grupo.add(malla(geo('cartel-ext', () => new THREE.BoxGeometry(0.03, 0.3, 0.3)), mat('#ffffff'), -0.14, 1.5, 0, false));
@@ -450,6 +593,8 @@ export class KitchenView {
       if (this.aspecto.ampliado && p.tipo === 'cuadro' && p.x < this.layout.sala.minX + 0.1 && p.z > this.layout.ampliacion.aberturaMinZ) {
         p.x = this.minX + 0.02;
       }
+      // Y con la barra, los de la pared este pasan a la pared del bar.
+      if (this.aspecto.barra && p.tipo === 'cuadro' && p.x > this.layout.sala.maxX - 0.1) p.x = this.maxX - 0.02;
       const g = new THREE.Group();
       g.position.set(p.x, 0, p.z);
       g.rotation.y = p.giro ?? 0;
@@ -592,6 +737,10 @@ export class KitchenView {
     const grupo = new THREE.Group();
     grupo.position.set(m.x, 0, m.z);
     this.grupo.add(grupo);
+    if (m.barra) {
+      this.crearTaburete(m, grupo);
+      return;
+    }
     this.piezasVista.set(m.id, grupo);
 
     grupo.add(malla(geo('mesa-tope', () => new THREE.BoxGeometry(1.0, 0.06, 0.8)), mat(PALETA.mesa), 0, 0.74, 0));
@@ -636,6 +785,81 @@ export class KitchenView {
     this.obstaculos.push({ minX: m.x - 0.5, maxX: m.x + 0.5, minZ: m.z - 0.4, maxZ: m.z + 0.4 });
   }
 
+  /** Taburete de la barra: el cliente se sienta delante y le dejan las copas sobre la barra. */
+  private crearTaburete(m: Mesa, grupo: THREE.Group): void {
+    const taburete = new THREE.Group();
+    taburete.position.set(0, 0, 0.75);
+    taburete.add(malla(geo('taburete-pie', () => new THREE.CylinderGeometry(0.03, 0.03, 0.62, 6)), mat(PALETA.aceroOscuro, { metal: 0.6 }), 0, 0.31, 0));
+    taburete.add(malla(geo('taburete-base', () => new THREE.CylinderGeometry(0.18, 0.2, 0.03, 10)), mat(PALETA.aceroOscuro, { metal: 0.6 }), 0, 0.015, 0, false));
+    taburete.add(malla(geo('taburete-aro', () => new THREE.TorusGeometry(0.15, 0.015, 4, 12)), mat(PALETA.acero, { metal: 0.7 }), 0, 0.25, 0, false).rotateX(Math.PI / 2));
+    taburete.add(malla(geo('taburete-asiento', () => new THREE.CylinderGeometry(0.2, 0.19, 0.08, 12)), mat('#8e2c3c', { rugosidad: 0.5 }), 0, 0.64, 0));
+    grupo.add(taburete);
+    const alto = 1.08;
+    const vasos = new THREE.Group();
+    vasos.position.set(0, alto, 0.12);
+    grupo.add(vasos);
+    const huecos = [0.12, -0.1].map((z) => {
+      const h = new Hueco();
+      h.ancla.position.set(0.05, alto, z);
+      grupo.add(h.ancla);
+      return h;
+    });
+    // Posavasos con el número del sitio.
+    grupo.add(malla(geo('posavasos', () => new THREE.CylinderGeometry(0.09, 0.09, 0.01, 12)), mat('#f2c14e'), -0.25, alto + 0.005, 0.15, false));
+    this.mesas.set(m.id, { mesa: m, grupo, huecos, vasos, firmaVasos: '' });
+  }
+
+  /** Fase 6: la barra de bar con sus luces y el rótulo de neón. */
+  private crearBar(): void {
+    const b = this.layout.bar.barra;
+    const largo = b.maxX - b.minX;
+    const cx = (b.minX + b.maxX) / 2;
+    const alto = 1.05;
+    // Frente de madera, zócalo y encimera de madera oscura barnizada.
+    this.grupo.add(malla(geo(`barra-frente-${largo}`, () => new THREE.BoxGeometry(largo, alto - 0.06, b.fondo)), mat('#6b3b24', { rugosidad: 0.55 }), cx, (alto - 0.06) / 2, b.z));
+    this.grupo.add(malla(geo(`barra-tope-${largo}`, () => new THREE.BoxGeometry(largo + 0.12, 0.06, b.fondo + 0.16)), mat('#2d1b14', { rugosidad: 0.25, metal: 0.1 }), cx, alto - 0.03, b.z));
+    this.grupo.add(malla(geo(`barra-reposapies-${largo}`, () => new THREE.CylinderGeometry(0.025, 0.025, largo, 6)), mat(PALETA.acero, { metal: 0.8, rugosidad: 0.25 }), cx, 0.22, b.z + b.fondo / 2 + 0.12, false).rotateZ(Math.PI / 2));
+    for (let x = b.minX + 0.5; x < b.maxX; x += 1) {
+      this.grupo.add(malla(geo('barra-panel', () => new THREE.BoxGeometry(0.8, 0.6, 0.02)), mat('#7d4a2e'), x, 0.52, b.z + b.fondo / 2 + 0.005, false));
+    }
+    this.obstaculos.push({ minX: b.minX, maxX: b.maxX, minZ: b.z - b.fondo / 2, maxZ: b.z + b.fondo / 2 });
+
+    // Rótulo de neón en la pared del fondo.
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 96;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, 256, 96);
+    ctx.font = 'bold 64px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('BAR', 128, 50);
+    const textura = this.textura(c);
+    textura.wrapS = textura.wrapT = THREE.ClampToEdgeWrapping;
+    this.neon = new THREE.MeshStandardMaterial({ color: '#2a0f2a', emissive: '#ff4fd8', emissiveMap: textura, emissiveIntensity: 0.5, roughness: 0.6 });
+    const rotulo = malla(new THREE.PlaneGeometry(1.6, 0.6), this.neon, cx, 2.0, this.layout.sala.minZ + 0.02, false);
+    this.grupo.add(rotulo);
+
+    // Lámparas colgantes sobre la barra y luz cálida.
+    for (let x = b.minX + 1; x < b.maxX; x += 2) {
+      this.grupo.add(malla(geo('cable-bar', () => new THREE.CylinderGeometry(0.01, 0.01, 0.5, 4)), mat('#222222'), x, 2.15, b.z, false));
+      this.grupo.add(malla(geo('pantalla-bar', () => new THREE.ConeGeometry(0.18, 0.2, 10, 1, true)), mat('#c7973b', { metal: 0.5, rugosidad: 0.3 }), x, 1.85, b.z, false));
+      this.grupo.add(malla(geo('bombilla-bar', () => new THREE.SphereGeometry(0.06, 8, 6)), mat('#ffe6a6', { emisivo: '#ffcf6a' }), x, 1.78, b.z, false));
+    }
+    for (const x of [b.minX + 1.5, b.maxX - 1.5]) {
+      const luz = new THREE.PointLight('#ffb36b', 2.5, 7, 2);
+      luz.position.set(x, 2.1, b.z - 0.6);
+      this.grupo.add(luz);
+      this.lucesBar.push(luz);
+    }
+    const morada = new THREE.PointLight('#c86bff', 2.5, 6, 2);
+    morada.position.set(cx, 2.2, this.layout.sala.minZ + 0.8);
+    this.grupo.add(morada);
+    this.lucesBar.push(morada);
+  }
+
   private losetas(a: string, b: string, n: number): THREE.CanvasTexture {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
@@ -660,11 +884,11 @@ export class KitchenView {
     return this.textura(c);
   }
 
-  private tablones(): THREE.CanvasTexture {
+  private tablones(a: string = PALETA.suelo, b: string = PALETA.sueloOscuro): THREE.CanvasTexture {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const ctx = c.getContext('2d')!;
-    const tonos = [PALETA.suelo, PALETA.sueloOscuro, '#d2bd98', '#dccbab'];
+    const tonos = a === PALETA.suelo ? [a, b, '#d2bd98', '#dccbab'] : [a, b, a, b];
     for (let i = 0; i < 4; i += 1) {
       ctx.fillStyle = tonos[i];
       ctx.fillRect(0, i * 32, 128, 32);

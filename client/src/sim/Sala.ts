@@ -83,7 +83,7 @@ export type FaseSala = 'jugando' | 'resumen' | 'quiebra';
 export type Instantanea = {
   sala?: { fase: FaseSala; resumen: ResumenDia | null; stats: Estadisticas | null; pago: { sueldo: number; atendidos: number } | null; trabajo: string | null; sueldos: PagoSueldo[] | null };
   partida?: Partida['estado'];
-  jornada?: { fase: Restaurant['fase']; tiempo: number; tiempoFase: number; stats: Estadisticas; resenas: Resena[] };
+  jornada?: { fase: Restaurant['fase']; tiempo: number; tiempoFase: number; stats: Estadisticas; resenas: Resena[]; noche?: boolean };
   estaciones?: Restaurant['estaciones'];
   mesas?: Mesa[];
   clientes?: (Omit<Cliente, 'tipo'> & { tipo: string })[];
@@ -211,7 +211,8 @@ export class Sala {
   motivoNoComer(cuenta: string, pedido: string[]): string | null {
     if (this.opciones.trabajo) return 'Aquí solo se viene a trabajar';
     const r = this.partida.jornada;
-    if (this.fase !== 'jugando' || !r || r.fase !== 'servicio') return 'El restaurante no está sirviendo ahora';
+    const noche = r?.fase === 'noche';
+    if (this.fase !== 'jugando' || !r || (r.fase !== 'servicio' && !noche)) return 'El restaurante no está sirviendo ahora';
     if ([...this.jugadores.values()].some((j) => j.cuenta === cuenta)) return 'Eres socio: aquí se viene a cocinar';
     if ([...this.visitantes.values()].some((v) => v.cuenta === cuenta && !v.terminado)) return 'Ya estás comiendo aquí';
     const { comidas, bebidas } = this.carta();
@@ -219,6 +220,12 @@ export class Sala {
     const nComidas = pedido.filter((x) => comidas.includes(x)).length;
     const nBebidas = pedido.filter((x) => bebidas.includes(x)).length;
     if (!Array.isArray(pedido) || nComidas + nBebidas !== pedido.length) return 'Eso no está en la carta';
+    if (noche) {
+      // Fase 6: de noche solo hay bar: una o dos bebidas de bar.
+      const bar = r.bebidasBar.map((x) => x.id);
+      if (nComidas || !pedido.length || pedido.length > 2 || pedido.some((x) => !bar.includes(x))) return 'De noche solo hay bar: pide una o dos bebidas de bar';
+      return null;
+    }
     if (nComidas < 1 || nComidas > cfg.comidasMax || nBebidas > cfg.bebidasMax) return 'Pide un plato y, si quieres, una bebida';
     return null;
   }
@@ -227,7 +234,9 @@ export class Sala {
   entrarCliente(id: string, cuenta: string, nombre: string, pedido: string[]): Visitante | string {
     const motivo = this.motivoNoComer(cuenta, pedido);
     if (motivo) return motivo;
-    const c = this.jornada.crearCliente([...pedido], 'normal', nombre);
+    const noche = this.jornada.fase === 'noche';
+    const tipoBar = this.jornada.tiposCliente.find((t) => t.deNoche)?.id ?? 'normal';
+    const c = this.jornada.crearCliente([...pedido], noche ? tipoBar : 'normal', nombre);
     const v: Visitante = { id, cuenta, nombre, clienteId: c.id, pedido: [...pedido], pendiente: null, terminado: false, pagado: 0, resenado: false };
     this.visitantes.set(id, v);
     return v;
@@ -330,7 +339,8 @@ export class Sala {
         // Dentro del local (con un margen para la puerta).
         const s = this.partida.layout.sala;
         const minX = this.partida.ampliado ? this.partida.layout.ampliacion.minX : s.minX;
-        j.x = Math.min(s.maxX, Math.max(minX, m.x));
+        const maxX = this.partida.tieneBarra ? this.partida.layout.bar.maxX : s.maxX;
+        j.x = Math.min(maxX, Math.max(minX, m.x));
         j.z = Math.min(s.maxZ + 1, Math.max(s.minZ, m.z));
         j.rumbo = m.rumbo;
         j.andando = Boolean(m.andando);
@@ -394,7 +404,7 @@ export class Sala {
 
   /** Fase 5: tiempo de servicio y quién de los contratados está dentro. */
   private contarPresencia(r: Restaurant, dt: number): void {
-    if (r.fase !== 'servicio' && r.fase !== 'ultimos') return;
+    if (r.fase !== 'servicio' && r.fase !== 'ultimos' && r.fase !== 'noche') return;
     this.servicioHoy += dt;
     for (const j of this.jugadores.values()) {
       if (j.rol !== 'contratado' || !j.conectado || j.fuera) continue;
@@ -495,7 +505,7 @@ export class Sala {
       sala: { fase: this.fase, resumen: this.resumen, stats: this.statsCierre, pago: this.pago, trabajo: this.opciones.trabajo?.id ?? null, sueldos: this.sueldos },
       partida: estado,
       jornada: r
-        ? { fase: r.fase, tiempo: r.tiempo, tiempoFase: r.tiempoFase, stats: r.stats, resenas: r.resenas }
+        ? { fase: r.fase, tiempo: r.tiempo, tiempoFase: r.tiempoFase, stats: r.stats, resenas: r.resenas, noche: r.turnoNoche }
         : { fase: 'cerrado', tiempo: 0, tiempoFase: 0, stats: null as never, resenas: [] },
       estaciones: enJuego ? r!.estaciones : [],
       mesas: enJuego ? r!.mesas : [],

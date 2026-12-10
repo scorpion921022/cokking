@@ -51,7 +51,21 @@ export type Extintor = { clase: 'extintor' };
 /** Vaso o taza servido directamente desde la máquina de bebidas. */
 export type Bebida = { clase: 'bebida'; tipo: string };
 
-export type Objeto = Ingrediente | Plato | Extintor | Bebida;
+/**
+ * Fase 6: copa de cóctel en preparación. Los ingredientes se echan en orden;
+ * luego se agita en la coctelera o se pasa por la licuadora según la receta.
+ */
+export type Coctel = {
+  clase: 'coctel';
+  /** Ingredientes de bar en el orden en que se echaron. */
+  pasos: string[];
+  /** Agitado en la coctelera (1 = punto justo; de más se agua). */
+  agitado: number;
+  /** Tiempo de licuadora (1 = listo; de más se agua). */
+  licuado: number;
+};
+
+export type Objeto = Ingrediente | Plato | Extintor | Bebida | Coctel;
 
 export type TipoEstacion =
   | 'dispensador'
@@ -65,7 +79,13 @@ export type TipoEstacion =
   | 'extintor'
   | 'pase'
   | 'basura'
-  | 'bebidas';
+  | 'bebidas'
+  // Fase 6: estaciones del bar.
+  | 'copas'
+  | 'botellero'
+  | 'hielo'
+  | 'licuadora'
+  | 'coctelera';
 
 export const ESTACIONES_COCCION: TipoEstacion[] = ['plancha', 'freidora', 'olla'];
 
@@ -77,6 +97,8 @@ export type Estacion = {
   z: number;
   /** Dispensador: ingredientes que ofrece. */
   ingredientes: TipoIngrediente[];
+  /** Fase 6: botellero, lo que ofrece (ingredientes de bar). */
+  botellas: string[];
   /** Dispensador: último ingrediente elegido (lo repite la tecla E). */
   seleccion: number;
   objeto: Objeto | null;
@@ -104,6 +126,8 @@ export type Mesa = {
   clienteId: number | null;
   /** Puntos de paso de los clientes antes de llegar a la silla (mesas del fondo). */
   acceso: { x: number; z: number }[];
+  /** Fase 6: taburete de la barra del bar (solo para clientes de bar). */
+  barra?: boolean;
 };
 
 export type FaseCliente =
@@ -129,6 +153,8 @@ export type TipoCliente = {
   calidadMinima: number;
   soloPrimeraParte: number;
   ambienteMinimo: number;
+  /** Fase 6: solo viene en el turno de noche del bar. */
+  deNoche?: boolean;
 };
 
 export type Cliente = {
@@ -201,6 +227,8 @@ type EventoBase =
   | { tipo: 'abierto' }
   | { tipo: 'ultimosClientes' }
   | { tipo: 'finJornada' }
+  | { tipo: 'abreBar' }
+  | { tipo: 'coctel'; recetaId: string; calidad: number }
   | { tipo: 'trabajo'; empleadoId: string; accion: string };
 
 export type Componente = { tipo: TipoIngrediente; estado: EstadoIngrediente };
@@ -214,9 +242,15 @@ export type Receta = {
   bebida?: string;
   /** Coste por unidad de la bebida (se paga al servirla). */
   coste?: number;
+  /** Fase 6: bebida de bar (la piden los clientes del turno de noche). */
+  deBar?: boolean;
+  /** Fase 6: cóctel: ingredientes en orden y cómo se termina. */
+  coctel?: { metodo: MetodoCoctel; pasos: string[] };
 };
 
-export type RolEmpleado = 'camarero' | 'cocinero' | 'ayudante' | 'friegaplatos';
+export type MetodoCoctel = 'directo' | 'agitar' | 'licuar';
+
+export type RolEmpleado = 'camarero' | 'cocinero' | 'ayudante' | 'friegaplatos' | 'bartender';
 
 /** Empleado bot contratado (se guarda en la partida). */
 export type Empleado = {

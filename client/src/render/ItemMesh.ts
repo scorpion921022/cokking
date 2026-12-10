@@ -7,6 +7,7 @@ export function firmaObjeto(o: Objeto | null): string {
   if (!o) return '';
   if (o.clase === 'extintor') return 'ext';
   if (o.clase === 'bebida') return `beb:${o.tipo}`;
+  if (o.clase === 'coctel') return `coc:${o.pasos.join(',')}:${o.agitado > 0 ? 'a' : ''}${o.licuado >= 1 ? 'l' : ''}`;
   if (o.clase === 'plato') return `plato:${o.sucio ? 's' : 'l'}:${o.contenido.map(firmaIngrediente).join(',')}`;
   return firmaIngrediente(o);
 }
@@ -37,6 +38,10 @@ export function crearMallaObjeto(o: Objeto): THREE.Group {
   }
   if (o.clase === 'bebida') {
     g.add(crearMallaBebida(o.tipo));
+    return g;
+  }
+  if (o.clase === 'coctel') {
+    g.add(crearMallaCopa(o.pasos, o.agitado > 0 || o.licuado >= 1));
     return g;
   }
   if (o.clase === 'plato') {
@@ -281,7 +286,72 @@ const COLOR_BEBIDA: Record<string, string> = {
   cafe: '#3b2416',
   cerveza: '#e2a531',
   vino: '#7a1f2e',
+  cubaLibre: '#5a2a17',
+  mojito: '#cfe8b0',
+  daiquiri: '#f1f0d0',
+  pinaColada: '#fbf1d4',
+  canchanchara: '#e7c06a',
+  mulata: '#7b4a2c',
 };
+
+/** Lo que lleva cada cóctel servido (solo para dibujarlo). */
+const PASOS_COCTEL: Record<string, string[]> = {
+  cubaLibre: ['hielo', 'ron', 'cola', 'lima'],
+  mojito: ['menta', 'azucar', 'lima', 'ron', 'hielo'],
+  daiquiri: ['ron', 'lima', 'azucar', 'hielo'],
+  pinaColada: ['ron', 'pina', 'coco', 'hielo'],
+  canchanchara: ['miel', 'lima', 'ron', 'hielo'],
+  mulata: ['ron', 'cacao', 'lima', 'azucar', 'hielo'],
+};
+
+/** Color que aporta cada ingrediente de bar a la copa. */
+const COLOR_BOTELLA: Record<string, string> = {
+  ron: '#d9a441',
+  cola: '#4a2015',
+  pina: '#f6d65a',
+  coco: '#fbf6ea',
+  cacao: '#6b3a22',
+  lima: '#9bd35a',
+  menta: '#4fae5a',
+  azucar: '#f5f1e6',
+  miel: '#e0a326',
+  hielo: '#d8f1ff',
+};
+
+/**
+ * Copa de cóctel en preparación: una capa por ingrediente echado (se ve el
+ * orden) y, una vez agitada o licuada, una sola mezcla.
+ */
+export function crearMallaCopa(pasos: string[], mezclado: boolean): THREE.Group {
+  const g = new THREE.Group();
+  g.add(malla(geo('copa-c-pie', () => new THREE.CylinderGeometry(0.055, 0.055, 0.012, 10)), vidrio(), 0, 0.006, 0, false));
+  g.add(malla(geo('copa-c-tallo', () => new THREE.CylinderGeometry(0.01, 0.01, 0.1, 5)), vidrio(), 0, 0.06, 0, false));
+  g.add(malla(geo('copa-c', () => new THREE.CylinderGeometry(0.085, 0.04, 0.13, 10, 1, true)), vidrio(), 0, 0.175, 0, false));
+  const liquidos = pasos.filter((p) => p !== 'hielo');
+  if (mezclado && liquidos.length) {
+    const r = liquidos.reduce((t, p) => t.add(new THREE.Color(COLOR_BOTELLA[p] ?? '#cccccc')), new THREE.Color(0, 0, 0)).multiplyScalar(1 / liquidos.length);
+    g.add(malla(geo('copa-c-mezcla', () => new THREE.CylinderGeometry(0.078, 0.043, 0.11, 10)), mat(`#${r.getHexString()}`, { rugosidad: 0.25 }), 0, 0.17, 0));
+  } else {
+    const alto = 0.11 / Math.max(1, pasos.length);
+    pasos.forEach((p, i) => {
+      const capa = malla(geo('copa-c-capa', () => new THREE.CylinderGeometry(0.07, 0.05, 1, 10)), mat(COLOR_BOTELLA[p] ?? '#cccccc', { rugosidad: 0.25 }), 0, 0.115 + alto * (i + 0.5), 0, false);
+      capa.scale.y = alto;
+      g.add(capa);
+    });
+  }
+  if (pasos.includes('hielo')) {
+    for (const [x, z] of [[-0.025, 0.02], [0.03, -0.01]]) {
+      g.add(malla(geo('cubito', () => new THREE.BoxGeometry(0.035, 0.035, 0.035)), mat('#e8f7ff', { rugosidad: 0.1 }), x, 0.22, z, false));
+    }
+  }
+  if (pasos.includes('menta')) g.add(malla(geo('hoja-menta', () => new THREE.IcosahedronGeometry(0.025, 0)), mat('#3f9a4a'), 0.04, 0.245, 0.02, false));
+  if (pasos.includes('lima')) {
+    const rodaja = malla(geo('rodaja-lima', () => new THREE.CylinderGeometry(0.035, 0.035, 0.01, 8)), mat('#8cc94a'), 0.075, 0.235, 0, false);
+    rodaja.rotation.x = Math.PI / 2;
+    g.add(rodaja);
+  }
+  return g;
+}
 
 /** Vaso, taza, jarra o copa según la bebida. El origen queda en la base. */
 export function crearMallaBebida(tipo: string): THREE.Group {
@@ -309,6 +379,16 @@ export function crearMallaBebida(tipo: string): THREE.Group {
       g.add(malla(geo('copa-vino', () => new THREE.SphereGeometry(0.065, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), liquido, 0, 0.19, 0));
       g.add(malla(geo('copa-borde', () => new THREE.CylinderGeometry(0.068, 0.068, 0.07, 10, 1, true)), vidrio(), 0, 0.215, 0, false));
       break;
+    case 'cubaLibre':
+    case 'mojito':
+    case 'daiquiri':
+    case 'pinaColada':
+    case 'canchanchara':
+    case 'mulata': {
+      const pasos = PASOS_COCTEL[tipo] ?? [];
+      g.add(crearMallaCopa(pasos, tipo !== 'cubaLibre'));
+      break;
+    }
     default: {
       // Vaso alto: refresco con pajita o jugo con rodaja.
       g.add(malla(geo('vaso-liq', () => new THREE.CylinderGeometry(0.06, 0.05, 0.2, 10)), liquido, 0, 0.1, 0));

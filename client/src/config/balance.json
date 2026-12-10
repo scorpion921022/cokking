@@ -89,7 +89,7 @@
       "tipo": "papa",
       "de": "crudo",
       "a": "cortado",
-      "segundos": 2.0,
+      "segundos": 2,
       "manual": true
     },
     {
@@ -229,7 +229,8 @@
         "reputacionMinima": 0,
         "calidadMinima": 0,
         "soloPrimeraParte": 1,
-        "ambienteMinimo": 0
+        "ambienteMinimo": 0,
+        "deNoche": false
       },
       {
         "id": "prisa",
@@ -243,7 +244,8 @@
         "reputacionMinima": 0,
         "calidadMinima": 0,
         "soloPrimeraParte": 0.5,
-        "ambienteMinimo": 0
+        "ambienteMinimo": 0,
+        "deNoche": false
       },
       {
         "id": "pareja",
@@ -257,7 +259,8 @@
         "reputacionMinima": 0,
         "calidadMinima": 0,
         "soloPrimeraParte": 1,
-        "ambienteMinimo": 0
+        "ambienteMinimo": 0,
+        "deNoche": false
       },
       {
         "id": "gourmet",
@@ -271,7 +274,23 @@
         "reputacionMinima": 3.5,
         "calidadMinima": 80,
         "soloPrimeraParte": 1,
-        "ambienteMinimo": 2
+        "ambienteMinimo": 2,
+        "deNoche": false
+      },
+      {
+        "id": "bar",
+        "nombre": "Cliente de bar",
+        "peso": 1,
+        "paciencia": 1,
+        "pago": 1,
+        "propina": 1.1,
+        "comensales": 1,
+        "desdeDia": 1,
+        "reputacionMinima": 0,
+        "calidadMinima": 0,
+        "soloPrimeraParte": 1,
+        "ambienteMinimo": 0,
+        "deNoche": true
       }
     ]
   },
@@ -447,7 +466,8 @@
       "precio": 4,
       "bebida": "cerveza",
       "coste": 1.2,
-      "componentes": []
+      "componentes": [],
+      "deBar": true
     },
     {
       "id": "vino",
@@ -455,7 +475,112 @@
       "precio": 6,
       "bebida": "vino",
       "coste": 2,
-      "componentes": []
+      "componentes": [],
+      "deBar": true
+    },
+    {
+      "id": "cubaLibre",
+      "nombre": "Cuba libre",
+      "precio": 7,
+      "bebida": "cubaLibre",
+      "deBar": true,
+      "componentes": [],
+      "coctel": {
+        "metodo": "directo",
+        "pasos": [
+          "hielo",
+          "ron",
+          "cola",
+          "lima"
+        ]
+      }
+    },
+    {
+      "id": "mojito",
+      "nombre": "Mojito",
+      "precio": 8,
+      "bebida": "mojito",
+      "deBar": true,
+      "componentes": [],
+      "coctel": {
+        "metodo": "agitar",
+        "pasos": [
+          "menta",
+          "azucar",
+          "lima",
+          "ron",
+          "hielo"
+        ]
+      }
+    },
+    {
+      "id": "daiquiri",
+      "nombre": "Daiquirí",
+      "precio": 8,
+      "bebida": "daiquiri",
+      "deBar": true,
+      "componentes": [],
+      "coctel": {
+        "metodo": "agitar",
+        "pasos": [
+          "ron",
+          "lima",
+          "azucar",
+          "hielo"
+        ]
+      }
+    },
+    {
+      "id": "pinaColada",
+      "nombre": "Piña colada",
+      "precio": 9,
+      "bebida": "pinaColada",
+      "deBar": true,
+      "componentes": [],
+      "coctel": {
+        "metodo": "licuar",
+        "pasos": [
+          "ron",
+          "pina",
+          "coco",
+          "hielo"
+        ]
+      }
+    },
+    {
+      "id": "canchanchara",
+      "nombre": "Canchánchara",
+      "precio": 10,
+      "bebida": "canchanchara",
+      "deBar": true,
+      "componentes": [],
+      "coctel": {
+        "metodo": "agitar",
+        "pasos": [
+          "miel",
+          "lima",
+          "ron",
+          "hielo"
+        ]
+      }
+    },
+    {
+      "id": "mulata",
+      "nombre": "Mulata",
+      "precio": 11,
+      "bebida": "mulata",
+      "deBar": true,
+      "componentes": [],
+      "coctel": {
+        "metodo": "licuar",
+        "pasos": [
+          "ron",
+          "cacao",
+          "lima",
+          "azucar",
+          "hielo"
+        ]
+      }
     }
   ],
   "bebidas": {
@@ -470,7 +595,9 @@
       "recetas": [
         "ensalada",
         "sandwich"
-      ]
+      ],
+      "requiere": [],
+      "requiereBarra": false
     },
     {
       "id": "refrescos",
@@ -481,7 +608,9 @@
         "refresco",
         "jugo",
         "cafe"
-      ]
+      ],
+      "requiere": [],
+      "requiereBarra": false
     },
     {
       "id": "rapida",
@@ -492,7 +621,9 @@
         "hamburguesa",
         "hamburguesaQueso",
         "papasFritas"
-      ]
+      ],
+      "requiere": [],
+      "requiereBarra": false
     },
     {
       "id": "pasta",
@@ -501,7 +632,9 @@
       "reputacion": 2.5,
       "recetas": [
         "espaguetis"
-      ]
+      ],
+      "requiere": [],
+      "requiereBarra": false
     },
     {
       "id": "criolla",
@@ -511,7 +644,9 @@
       "recetas": [
         "tostones",
         "arrozFrijoles"
-      ]
+      ],
+      "requiere": [],
+      "requiereBarra": false
     },
     {
       "id": "cervezaVino",
@@ -521,6 +656,38 @@
       "recetas": [
         "cerveza",
         "vino"
+      ],
+      "requiere": [],
+      "requiereBarra": false
+    },
+    {
+      "id": "cocteleria",
+      "nombre": "Coctelería",
+      "precio": 200,
+      "reputacion": 3,
+      "requiere": [
+        "cervezaVino"
+      ],
+      "requiereBarra": true,
+      "recetas": [
+        "cubaLibre",
+        "mojito",
+        "daiquiri",
+        "pinaColada"
+      ]
+    },
+    {
+      "id": "cocteleriaAutor",
+      "nombre": "Coctelería de autor",
+      "precio": 260,
+      "reputacion": 4,
+      "requiere": [
+        "cocteleria"
+      ],
+      "requiereBarra": true,
+      "recetas": [
+        "canchanchara",
+        "mulata"
       ]
     }
   ],
@@ -676,25 +843,36 @@
         "id": "camarero",
         "nombre": "Camarero",
         "descripcion": "Toma pedidos, sirve los platos que dejas en el pase y las bebidas, cobra y recoge platos sucios",
-        "salarioBase": 28
+        "salarioBase": 28,
+        "requiereBarra": false
       },
       {
         "id": "cocinero",
         "nombre": "Cocinero",
         "descripcion": "Prepara solo los platos que piden los clientes y los deja en el pase",
-        "salarioBase": 36
+        "salarioBase": 36,
+        "requiereBarra": false
       },
       {
         "id": "ayudante",
         "nombre": "Ayudante de cocina",
         "descripcion": "Corta lo que dejes en las tablas y friega cuando no hay nada que cortar",
-        "salarioBase": 24
+        "salarioBase": 24,
+        "requiereBarra": false
       },
       {
         "id": "friegaplatos",
         "nombre": "Friegaplatos",
         "descripcion": "Friega los platos sucios",
-        "salarioBase": 16
+        "salarioBase": 16,
+        "requiereBarra": false
+      },
+      {
+        "id": "bartender",
+        "nombre": "Bartender",
+        "descripcion": "Atiende la barra: toma nota, prepara cócteles y bebidas de bar, los sirve y cobra",
+        "salarioBase": 32,
+        "requiereBarra": true
       }
     ],
     "nombres": [
@@ -724,5 +902,72 @@
     "estrellasMinimasSinMotivo": 3,
     "comidasMax": 1,
     "bebidasMax": 1
+  },
+  "bar": {
+    "_nota": "Fase 6 · Bar y coctelería (GDD sección 10). La barra necesita el local mediano; de noche solo vienen clientes de bar.",
+    "precio": 350,
+    "local": "mediano",
+    "duracionNoche": 120,
+    "intervaloNoche": 13,
+    "segundaBebida": 0.45,
+    "luzNoche": 6,
+    "maxPasos": 6,
+    "segundosAgitar": 2.2,
+    "agitadoMinimo": 0.3,
+    "agitadoIdeal": [
+      0.8,
+      1
+    ],
+    "agitadoMaximo": 2,
+    "segundosLicuar": 3,
+    "segundosAguarse": 3,
+    "penalizacionOrden": 15,
+    "penalizacionOrdenMax": 45,
+    "penalizacionPocoAgitado": 60,
+    "penalizacionAguado": 50,
+    "penalizacionAguadoMax": 40,
+    "penalizacionMetodo": 10,
+    "ingredientes": {
+      "ron": {
+        "nombre": "Ron",
+        "coste": 1.2
+      },
+      "cola": {
+        "nombre": "Cola",
+        "coste": 0.3
+      },
+      "pina": {
+        "nombre": "Piña",
+        "coste": 0.5
+      },
+      "coco": {
+        "nombre": "Crema de coco",
+        "coste": 0.6
+      },
+      "cacao": {
+        "nombre": "Licor de cacao",
+        "coste": 0.9
+      },
+      "lima": {
+        "nombre": "Lima",
+        "coste": 0.2
+      },
+      "menta": {
+        "nombre": "Hierbabuena",
+        "coste": 0.2
+      },
+      "azucar": {
+        "nombre": "Azúcar",
+        "coste": 0.1
+      },
+      "miel": {
+        "nombre": "Miel",
+        "coste": 0.4
+      },
+      "hielo": {
+        "nombre": "Hielo",
+        "coste": 0
+      }
+    }
   }
 }

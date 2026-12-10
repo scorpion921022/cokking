@@ -267,7 +267,7 @@ describe('Fase 5 – reglas de empleo', () => {
   it('salario mínimo por puesto y sueldos por presencia', () => {
     expect(motivoOferta('cocinero', EMPLEO.salarioMinimo.cocinero - 1)).toMatch(/mínimo/);
     expect(motivoOferta('cocinero', EMPLEO.salarioMinimo.cocinero)).toBeNull();
-    expect(motivoOferta('bartender', 50)).toMatch(/puesto/);
+    expect(motivoOferta('sumiller' as never, 50)).toMatch(/puesto/);
     expect(motivoOferta('camarero', 25.5)).toMatch(/entero/);
     expect(motivoOferta('camarero', EMPLEO.salarioMaximo + 1)).toMatch(/Como mucho/);
     const c: Contrato = { cuenta: 'Eva', nombre: 'Eva', rol: 'ayudante', salario: 22, desde: '', dias: 0 };
@@ -276,5 +276,62 @@ describe('Fase 5 – reglas de empleo', () => {
     expect(sueldosDelDia([c], new Map([['eva', 10]]), 100)[0]).toMatchObject({ presente: false, importe: 0 });
     expect(media([5, 4, 4])).toBe(4.3);
     expect(media([])).toBeNull();
+  });
+});
+
+describe('Fase 6 – bar en equipo', () => {
+  function salaConBar(): Sala {
+    const s = sala();
+    const e = s.partida.estado;
+    e.local = 'mediano';
+    e.caja = 2000;
+    e.menu.push({ recetaId: 'cerveza', factor: 1 }, { recetaId: 'mojito', factor: 1 });
+    expect(s.partida.comprarBarra().ok).toBe(true);
+    return s;
+  }
+
+  it('el socio entra en la sala del bar, el espejo la ve y la instantánea lleva la noche', () => {
+    const s = salaConBar();
+    s.entrar('a', 'ana', 'Ana');
+    s.intencion('a', { t: 'mover', x: 12.5, z: -3, rumbo: 0, andando: false });
+    expect(s.jugadores.get('a')!.x).toBe(12.5);
+    s.intencion('a', { t: 'mover', x: 7.5, z: -3.1, rumbo: 0, andando: false });
+    s.intencion('a', { t: 'interactuar', id: 'copas' });
+    expect(s.jugadores.get('a')!.actor.mano?.clase).toBe('coctel');
+
+    s.intencion('a', { t: 'abrir' });
+    s.jornada.tiempo = s.jornada.duracion;
+    avanzar(s, 1);
+    expect(s.jornada.fase).toBe('noche');
+    const foto = s.completa();
+    expect(foto.jornada!.noche).toBe(true);
+
+    // Un cliente en equipo reconstruye la sala del bar a partir de la instantánea.
+    const espejo = Partida.nueva(balance, layout, 5);
+    aplicarPartida(espejo, foto.partida!);
+    const r = espejo.empezarDia();
+    aplicarJornada(r, foto, 'a');
+    expect(r.fase).toBe('noche');
+    expect(r.turnoNoche).toBe(true);
+    expect(r.estacion('coctelera')).toBeDefined();
+    expect(r.mesas.filter((m) => m.barra)).toHaveLength(4);
+    expect(r.jugador.mano?.clase).toBe('coctel');
+  });
+
+  it('de noche otro jugador puede venir a tomar algo, pero no a comer', () => {
+    const s = salaConBar();
+    s.entrar('a', 'ana', 'Ana');
+    s.intencion('a', { t: 'abrir' });
+    expect(s.motivoNoComer('pepe', ['cerveza'])).toBe('Pide un plato y, si quieres, una bebida');
+    s.jornada.tiempo = s.jornada.duracion;
+    avanzar(s, 1);
+    expect(s.jornada.fase).toBe('noche');
+    expect(s.motivoNoComer('pepe', ['ensalada'])).toBe('De noche solo hay bar: pide una o dos bebidas de bar');
+    const v = s.entrarCliente('p', 'pepe', 'Pepe', ['mojito', 'cerveza']);
+    expect(typeof v).toBe('object');
+    const c = s.jornada.cliente((v as { clienteId: number }).clienteId)!;
+    expect(c.tipo.deNoche).toBe(true);
+    avanzar(s, 12);
+    expect(s.jornada.mesa(c.mesaId!)!.barra).toBe(true);
   });
 });

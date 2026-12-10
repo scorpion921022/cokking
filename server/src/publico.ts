@@ -9,8 +9,8 @@ export type Parcela = {
   socios: string[];
   dia: number;
   reputacion: number;
-  /** abierto (sirviendo), preparando, cerrando (fin del día), cerrado (nadie dentro) o quiebra. */
-  estado: 'abierto' | 'preparando' | 'cerrando' | 'cerrado' | 'quiebra';
+  /** abierto (sirviendo), bar (turno de noche), preparando, cerrando (fin del día), cerrado (nadie dentro) o quiebra. */
+  estado: 'abierto' | 'bar' | 'preparando' | 'cerrando' | 'cerrado' | 'quiebra';
   decoracion: number;
   ampliado: boolean;
   /** Fase 5: puestos anunciados en el tablón ("Se busca cocinero"). */
@@ -55,7 +55,7 @@ export function fichaPublica(f: FichaRestaurante, estadoSala?: string, extra: { 
   return {
     ...resumenPublico(f, estadoSala, extra.seBusca),
     empleador: extra.empleador ?? { valoracion: null, valoraciones: 0 },
-    carta: comidas.map((r) => ({ id: r.id, nombre: r.nombre, precio: p.precioMenu(r.id), bebida: Boolean((r as { bebida?: string }).bebida) })),
+    carta: comidas.map((r) => ({ id: r.id, nombre: r.nombre, precio: p.precioMenu(r.id), bebida: Boolean((r as { bebida?: string }).bebida), deBar: Boolean((r as { deBar?: boolean }).deBar) })),
     resenas: p.estado.resenas.slice(-12).reverse(),
     margenCartera: CIUDAD.visita.margenCartera,
   };

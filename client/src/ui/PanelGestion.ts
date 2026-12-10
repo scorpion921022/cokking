@@ -277,7 +277,23 @@ export class PanelGestion {
       <h3>Ambiente y decoración</h3><ul class="lista-menu lista-gestion">${deco}</ul>
       <h3>Distribución</h3><ul class="lista-menu lista-gestion"><li><div class="plato-info"><strong>Mover mesas y decoración</strong><span class="detalle">Arrastra con el ratón o el dedo; las piezas encajan en una rejilla. Gratis.</span></div>
         <button type="button" data-accion="editar" ${abierto ? '' : 'disabled'}>Editar</button></li></ul>
-      <h3>Ampliar el local</h3><ul class="lista-menu lista-gestion">${ampliar}</ul>`;
+      <h3>Ampliar el local</h3><ul class="lista-menu lista-gestion">${ampliar}</ul>
+      <h3>Bar y coctelería</h3><ul class="lista-menu lista-gestion">${this.barra(p)}</ul>`;
+  }
+
+  /** Fase 6: la barra de bar (sala nueva, taburetes y turno de noche). */
+  private barra(p: Partida): string {
+    const cfg = p.balance.bar;
+    if (p.tieneBarra) {
+      const bar = p.estado.menu.filter((m) => (this.receta(p, m.recetaId) as Receta).deBar).length;
+      return `<li class="en-menu"><div class="plato-info"><strong>🍸 Barra de bar</strong><span class="detalle">Cada noche, tras el servicio, abre el bar ${Math.round(cfg.duracionNoche / 60)} min con clientes de bar (${cfg.luzNoche} € de luz). ${
+        bar ? `Hoy hay ${bar} bebida${bar > 1 ? 's' : ''} de bar en el menú.` : 'Pon cerveza, vino o cócteles en el menú para que abra.'
+      }</span></div><span class="sello">✔ Tuya</span></li>`;
+    }
+    const motivo = p.motivoBarra();
+    return `<li><div class="plato-info"><strong>🍸 Barra de bar</strong><span class="detalle">Se abre la pared del fondo: barra con ${p.layout.bar.taburetes.length} taburetes, estante de botellas, máquina de hielo, licuadora y coctelera. Abre un turno de noche y permite la licencia de coctelería y contratar bartender.</span>
+      ${motivo ? `<small class="malo">${motivo}</small>` : ''}</div>
+      <button type="button" data-accion="barra" ${p.gestionAbierta && !motivo && cfg.precio <= p.caja ? '' : 'disabled'}>${cfg.precio} €</button></li>`;
   }
 
   private avisoGestion(p: Partida, texto: string): string {

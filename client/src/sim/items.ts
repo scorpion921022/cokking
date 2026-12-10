@@ -1,3 +1,4 @@
+import balanceJson from '../config/balance.json';
 import type {
   Componente,
   EstadoIngrediente,
@@ -76,6 +77,15 @@ export function nombreObjeto(objeto: Objeto | null): string {
   if (!objeto) return '';
   if (objeto.clase === 'extintor') return 'Extintor';
   if (objeto.clase === 'bebida') return NOMBRE_BEBIDA[objeto.tipo] ?? 'Bebida';
+  if (objeto.clase === 'coctel') {
+    if (!objeto.pasos.length) return 'Copa vacía';
+    const receta = balanceJson.recetas.find(
+      (r) => 'coctel' in r && r.coctel && r.coctel.pasos.length === objeto.pasos.length && r.coctel.pasos.every((p) => objeto.pasos.includes(p)),
+    );
+    const listo = receta && 'coctel' in receta && (receta.coctel!.metodo === 'directo' || objeto.agitado > 0 || objeto.licuado >= 1);
+    if (receta && listo) return receta.nombre;
+    return `Copa con ${objeto.pasos.map((p) => nombreBotellaItem(p).toLowerCase()).join(', ')}${objeto.agitado > 0 ? ' (agitada)' : ''}`;
+  }
   if (objeto.clase === 'plato') {
     if (objeto.sucio) return 'Plato sucio';
     if (objeto.contenido.length === 0) return 'Plato limpio';
@@ -97,13 +107,14 @@ const ETIQUETAS: Record<TipoIngrediente, Partial<Record<EstadoIngrediente, strin
   frijoles: { crudo: 'Frijoles secos', hervido: 'Frijoles hervidos', quemado: 'Frijoles pegados' },
 };
 
-export const NOMBRE_BEBIDA: Record<string, string> = {
-  refresco: 'Refresco',
-  jugo: 'Jugo natural',
-  cafe: 'Café',
-  cerveza: 'Cerveza',
-  vino: 'Copa de vino',
-};
+export const NOMBRE_BEBIDA: Record<string, string> = Object.fromEntries(
+  balanceJson.recetas.filter((r) => 'bebida' in r && r.bebida).map((r) => [(r as { bebida: string }).bebida, r.nombre]),
+);
+
+/** Nombre de un ingrediente de bar (fase 6). */
+export function nombreBotellaItem(id: string): string {
+  return (balanceJson.bar.ingredientes as Record<string, { nombre: string }>)[id]?.nombre ?? id;
+}
 
 export const NOMBRE_INGREDIENTE: Record<TipoIngrediente, string> = {
   carne: 'Carne',

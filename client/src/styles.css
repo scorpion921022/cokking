@@ -2366,3 +2366,49 @@ body:has(.pantalla:not([hidden])) #pista-ciudad {
     display: none;
   }
 }
+
+/* Fase 6 · Bar y coctelería */
+.chip.paso i {
+  font-style: normal;
+  font-size: 0.7em;
+  font-weight: 700;
+  min-width: 1.2em;
+  text-align: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  margin-right: 0.15em;
+}
+.chip.metodo {
+  background: rgba(155, 123, 234, 0.3);
+  font-style: italic;
+}
+.chip.metodo-agitar::before { content: '🍸 '; }
+.chip.metodo-licuar::before { content: '🌀 '; }
+.chip.metodo-directo::before { content: '🥃 '; }
+.tipo-bar {
+  color: #c9b3ff;
+}
+.medidor-agitado {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #4b5563, #6b7280 40%, #b45309 75%, #7f1d1d);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.medidor-agitado b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #5cc96b;
+  box-shadow: 0 0 6px #5cc96b;
+}
+.medidor-agitado i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: #fff;
+  border-radius: 2px;
+  box-shadow: 0 0 3px #000;
+}

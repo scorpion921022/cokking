@@ -186,7 +186,7 @@ export class Api {
 export type Invitacion = { id: string; de: string; a: string; restauranteId: string; restaurante: string; creada: number };
 
 // Fase 5: empleo entre jugadores
-export type RolEmpleo = 'cocinero' | 'camarero' | 'ayudante' | 'friegaplatos';
+export type RolEmpleo = 'cocinero' | 'camarero' | 'ayudante' | 'friegaplatos' | 'bartender';
 export type Oferta = { id: string; de: string; a: string | null; restauranteId: string; restaurante: string; rol: RolEmpleo; salario: number; creada: number };
 export type Valoracion = { id: string; de: string; tipo: 'empleado' | 'empleador'; objetivo: string; nombre: string; creada: number };
 export type Noticia = { id: string; a: string; texto: string; creada: number };
@@ -222,7 +222,7 @@ export type Parcela = {
   socios: string[];
   dia: number;
   reputacion: number;
-  estado: 'abierto' | 'preparando' | 'cerrando' | 'cerrado' | 'quiebra';
+  estado: 'abierto' | 'bar' | 'preparando' | 'cerrando' | 'cerrado' | 'quiebra';
   decoracion: number;
   ampliado: boolean;
   /** Fase 5: puestos anunciados en el tablón. */
@@ -231,7 +231,7 @@ export type Parcela = {
 };
 
 export type Ficha = Parcela & {
-  carta: { id: string; nombre: string; precio: number; bebida: boolean }[];
+  carta: { id: string; nombre: string; precio: number; bebida: boolean; deBar?: boolean }[];
   resenas: Resena[];
   margenCartera: number;
   empleador?: { valoracion: number | null; valoraciones: number };

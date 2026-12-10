@@ -23,7 +23,7 @@ export type ServiciosEmpleo = {
   pestanaAbierta: () => boolean;
 };
 
-const NOMBRES: Record<RolEmpleo, string> = { cocinero: 'Cocinero', camarero: 'Camarero', ayudante: 'Ayudante de cocina', friegaplatos: 'Friegaplatos' };
+const NOMBRES: Record<RolEmpleo, string> = { cocinero: 'Cocinero', camarero: 'Camarero', ayudante: 'Ayudante de cocina', friegaplatos: 'Friegaplatos', bartender: 'Bartender' };
 
 export function nombreRol(rol: string): string {
   return NOMBRES[rol as RolEmpleo] ?? rol;

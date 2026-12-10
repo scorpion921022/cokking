@@ -11,7 +11,7 @@
     "x": 5.4,
     "z": 5.6
   },
-  "pasilloClientesZ": 4.0,
+  "pasilloClientesZ": 4,
   "inicioJugador": {
     "x": 0,
     "z": -2.5
@@ -208,6 +208,10 @@
       "cocinero": {
         "x": 1.5,
         "z": -2.6
+      },
+      "bartender": {
+        "x": 10,
+        "z": -2.6
       }
     }
   },
@@ -232,11 +236,11 @@
         "acceso": [
           {
             "x": -10.75,
-            "z": 4.0
+            "z": 4
           },
           {
             "x": -10.75,
-            "z": -1.0
+            "z": -1
           }
         ]
       },
@@ -247,11 +251,11 @@
         "acceso": [
           {
             "x": -10.75,
-            "z": 4.0
+            "z": 4
           },
           {
             "x": -10.75,
-            "z": -1.0
+            "z": -1
           }
         ]
       }
@@ -272,7 +276,7 @@
           "tipo": "planta"
         },
         {
-          "x": -3.0,
+          "x": -3,
           "z": 4.15,
           "tipo": "planta"
         }
@@ -289,7 +293,7 @@
         },
         {
           "x": 6.48,
-          "z": 2.0,
+          "z": 2,
           "tipo": "cuadro",
           "giro": -1.5708
         },
@@ -331,5 +335,98 @@
         }
       ]
     }
-  ]
+  ],
+  "bar": {
+    "_nota": "Sala del bar al este del comedor: la pared se abre. Estaciones al fondo (z=-4) y barra con taburetes en z=-1.",
+    "maxX": 13.5,
+    "barra": {
+      "minX": 7.2,
+      "maxX": 13.3,
+      "z": -1,
+      "fondo": 0.7
+    },
+    "estaciones": [
+      {
+        "id": "copas",
+        "tipo": "copas",
+        "nombre": "Copas",
+        "x": 7.5,
+        "z": -4
+      },
+      {
+        "id": "botellero",
+        "tipo": "botellero",
+        "nombre": "Estante de botellas",
+        "botellas": [
+          "ron",
+          "cola",
+          "pina",
+          "coco",
+          "cacao"
+        ],
+        "x": 8.5,
+        "z": -4
+      },
+      {
+        "id": "frutero",
+        "tipo": "botellero",
+        "nombre": "Fruta y endulzantes",
+        "botellas": [
+          "lima",
+          "menta",
+          "azucar",
+          "miel"
+        ],
+        "x": 9.5,
+        "z": -4
+      },
+      {
+        "id": "hielo",
+        "tipo": "hielo",
+        "nombre": "Máquina de hielo",
+        "x": 10.5,
+        "z": -4
+      },
+      {
+        "id": "licuadora",
+        "tipo": "licuadora",
+        "nombre": "Licuadora",
+        "x": 11.5,
+        "z": -4
+      },
+      {
+        "id": "coctelera",
+        "tipo": "coctelera",
+        "nombre": "Coctelera",
+        "x": 12.5,
+        "z": -4
+      }
+    ],
+    "taburetes": [
+      {
+        "id": "barra-1",
+        "x": 8,
+        "z": -1
+      },
+      {
+        "id": "barra-2",
+        "x": 9.5,
+        "z": -1
+      },
+      {
+        "id": "barra-3",
+        "x": 11,
+        "z": -1
+      },
+      {
+        "id": "barra-4",
+        "x": 12.5,
+        "z": -1
+      }
+    ],
+    "descanso": {
+      "x": 10,
+      "z": -2.6
+    }
+  }
 }

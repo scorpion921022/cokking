@@ -43,6 +43,7 @@ type Otro = { datos: Paseante; x: number; z: number; dicho: { texto: string; has
 
 const ESTADOS: Record<Parcela['estado'], string> = {
   abierto: 'Abierto',
+  bar: 'Bar de noche',
   preparando: 'Preparando',
   cerrando: 'Cerrando',
   cerrado: 'Cerrado',
@@ -475,6 +476,19 @@ export class ModoCiudad {
     } else if (this.s.miTrabajo() === id && f.estado !== 'quiebra') {
       accion = `<p class="equipo-nota">Trabajas aquí. Cocinas y sirves con ellos; el sueldo se cobra al cerrar el día.</p>
         <button type="button" class="boton-principal" data-ficha="contratado" data-id="${id}">Entrar a trabajar</button>`;
+    } else if (f.estado === 'bar') {
+      // Fase 6: de noche solo hay bar.
+      const bar = f.carta.filter((c) => c.deBar);
+      const opcion = (c: Ficha['carta'][number], marcado: boolean) =>
+        `<label class="opcion-carta"><input type="radio" name="bebida" value="${c.id}" data-precio="${c.precio}" ${marcado ? 'checked' : ''}/> <span>${escapar(c.nombre)}</span><b>${c.precio} €</b></label>`;
+      accion = bar.length
+        ? `<form class="carta" data-ficha-form="comer" data-id="${id}">
+          <h3>🍸 Carta del bar</h3>
+          ${bar.map((c, i) => opcion(c, i === 0)).join('')}
+          <p class="equipo-nota">Es de noche: la cocina ha cerrado y solo está la barra. Pagas de tu cartera (${cartera} €) al terminar.</p>
+          <button type="submit" class="boton-principal">Entrar a tomar algo</button>
+        </form>`
+        : '<p class="equipo-nota">El bar está abierto, pero hoy no tiene nada en la carta.</p>';
     } else if (f.estado === 'abierto') {
       const comidas = f.carta.filter((c) => !c.bebida);
       const bebidas = f.carta.filter((c) => c.bebida);

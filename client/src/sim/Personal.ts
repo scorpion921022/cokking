@@ -1,6 +1,7 @@
 import { procesoDeCorte, recetaDelPlato } from './items';
+import { recetaDelCoctel } from './Bar';
 import type { Actor, Restaurant } from './Restaurant';
-import type { Empleado, Estacion, Mesa, Objeto, Plato, Proceso, RolEmpleado } from './types';
+import type { Empleado, Estacion, Mesa, Objeto, Plato, Proceso, Receta, RolEmpleado } from './types';
 
 export type Punto = { x: number; z: number };
 
@@ -245,12 +246,19 @@ export class Plantilla {
     return lado === 'comedor' ? { x: e.x, z: e.z + 0.95 } : { x: e.x, z: e.z - 0.9 };
   }
 
-  frenteMesa(m: Mesa): Punto {
+  /** Dónde se pone para atender una mesa. En la barra, el bartender va por detrás y el camarero por delante. */
+  frenteMesa(m: Mesa, detrasDeLaBarra = false): Punto {
+    if (m.barra) return detrasDeLaBarra ? { x: m.x, z: m.z - 0.9 } : { x: m.x + 0.75, z: m.z + 0.8 };
     return { x: m.x + 0.9, z: m.z };
   }
 
+  /** ¿Hay un bartender en plantilla? Entonces la barra es cosa suya. */
+  private get hayBartender(): boolean {
+    return this.bots.some((o) => o.empleado.rol === 'bartender');
+  }
+
   private descanso(rol: RolEmpleado, i: number): Punto {
-    const d = (this.r.layout.nav.descansos as Record<string, Punto>)[rol];
+    const d = (this.r.layout.nav.descansos as Record<string, Punto>)[rol] ?? this.r.layout.inicioJugador;
     return { x: d.x + (i % 2) * 0.6, z: d.z };
   }
 
@@ -273,7 +281,9 @@ export class Plantilla {
           ? (this.planCocinar(b) ?? this.planCortar(b))
           : b.empleado.rol === 'ayudante'
           ? (this.planCortar(b) ?? this.planFregar(b))
-          : this.planFregar(b);
+          : b.empleado.rol === 'bartender'
+            ? this.planBartender(b)
+            : this.planFregar(b);
     if (plan) return;
     // Nada que hacer: volver a su sitio de descanso.
     const casa = this.descanso(b.empleado.rol, this.bots.indexOf(b));
@@ -287,21 +297,29 @@ export class Plantilla {
     let destino: Estacion | undefined;
     if (o.clase === 'plato' && o.sucio) destino = r.estaciones.find((e) => e.tipo === 'fregadero');
     else if (o.clase === 'bebida') destino = r.estaciones.find((e) => e.tipo === 'bebidas');
+    else if (o.clase === 'coctel') destino = r.estaciones.find((e) => e.tipo === (o.pasos.length ? 'basura' : 'copas'));
     else destino = r.estaciones.find((e) => (e.tipo === 'pase' || e.tipo === 'encimera') && !e.objeto && !this.reservado(e.id, b));
     if (!destino) destino = r.estaciones.find((e) => e.tipo === 'basura');
     if (!destino) return;
     const lado = b.empleado.rol === 'camarero' ? 'comedor' : 'cocina';
     const id = destino.id;
+    if (o.clase === 'coctel' && o.pasos.length) {
+      // Se tira el cóctel y la copa vacía vuelve a su sitio en la siguiente decisión.
+      this.empezar(b, [{ destino: this.frenteEstacion(destino, lado), texto: 'Tirando un cóctel', hacer: () => (r.interactuar(id), true) }], id);
+      return;
+    }
     this.empezar(b, [{ destino: this.frenteEstacion(destino, lado), texto: 'Recogiendo', hacer: () => (r.interactuar(id), b.mano === null) }], id);
   }
 
   private planCamarero(b: Bot): boolean {
     const r = this.r;
     const mesaDe = (id: string | null) => (id ? r.mesa(id) : undefined);
+    // Con bartender, la barra no es cosa del camarero.
+    const suya = (id: string | null) => !!id && !(this.hayBartender && mesaDe(id)?.barra);
 
     // 1. Cobrar y 2. tomar pedidos.
     for (const fase of ['esperandoCuenta', 'pidiendo'] as const) {
-      const c = r.clientes.find((x) => x.fase === fase && x.mesaId && !this.reservado(x.mesaId, b));
+      const c = r.clientes.find((x) => x.fase === fase && suya(x.mesaId) && !this.reservado(x.mesaId!, b));
       if (!c) continue;
       const mesa = mesaDe(c.mesaId)!;
       const texto = fase === 'pidiendo' ? 'Tomando nota' : 'Cobrando';
@@ -315,7 +333,7 @@ export class Plantilla {
       const receta = recetaDelPlato(pase.objeto, r.recetas);
       if (!receta) continue;
       const c = r.clientes.find(
-        (x) => x.fase === 'esperandoComida' && x.mesaId && !this.reservado(x.mesaId, b) && r.pendientes(x).includes(receta.id),
+        (x) => x.fase === 'esperandoComida' && suya(x.mesaId) && !this.reservado(x.mesaId!, b) && r.pendientes(x).includes(receta.id),
       );
       if (!c) continue;
       const mesa = mesaDe(c.mesaId)!;
@@ -339,15 +357,16 @@ export class Plantilla {
 
     // 4. Bebidas pedidas.
     const maquina = r.estaciones.find((e) => e.tipo === 'bebidas');
-    const bebidas = r.bebidasMenu;
+    const bebidas = r.bebidasMaquina;
     if (maquina && bebidas.length) {
       for (const c of r.clientes) {
-        if (c.fase !== 'esperandoComida' || !c.mesaId) continue;
+        if (c.fase !== 'esperandoComida' || !suya(c.mesaId)) continue;
         const ya = this.bots.filter((o) => o !== b && o.reservas.includes(`bebida-${c.id}`)).length;
+        // Los cócteles no salen de la máquina.
         const pendiente = r
           .pendientes(c)
           .map((id) => r.receta(id))
-          .filter((x) => x.bebida)[ya];
+          .filter((x) => x.bebida && !x.coctel)[ya];
         if (!pendiente) continue;
         const mesa = mesaDe(c.mesaId)!;
         const indice = bebidas.indexOf(pendiente);
@@ -382,6 +401,116 @@ export class Plantilla {
       return true;
     }
     return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bartender (fase 6)
+
+  /**
+   * Bartender: atiende la barra (nota, bebidas y cobro) y prepara los cócteles
+   * pedidos en cualquier mesa con el mismo minijuego que el jugador: los
+   * ingredientes en orden y agitar hasta el punto justo.
+   */
+  private planBartender(b: Bot): boolean {
+    const r = this.r;
+    const mesaDe = (id: string | null) => (id ? r.mesa(id) : undefined);
+
+    // 1. Cobrar y tomar nota en la barra.
+    for (const fase of ['esperandoCuenta', 'pidiendo'] as const) {
+      const c = r.clientes.find((x) => x.fase === fase && mesaDe(x.mesaId)?.barra && !this.reservado(x.mesaId!, b));
+      if (!c) continue;
+      const mesa = mesaDe(c.mesaId)!;
+      const texto = fase === 'pidiendo' ? 'Tomando nota en la barra' : 'Cobrando en la barra';
+      this.empezar(b, [{ destino: this.frenteMesa(mesa, true), texto, hacer: () => (r.interactuar(mesa.id), true) }], mesa.id);
+      return true;
+    }
+
+    // 2. Bebidas y cócteles pedidos: primero la barra, luego las mesas.
+    const esperando = r.clientes
+      .filter((c) => c.fase === 'esperandoComida' && c.mesaId)
+      .sort((x, y) => Number(!!mesaDe(y.mesaId)?.barra) - Number(!!mesaDe(x.mesaId)?.barra));
+    for (const c of esperando) {
+      const mesa = mesaDe(c.mesaId)!;
+      const ya = this.bots.filter((o) => o !== b && o.reservas.includes(`bar-${c.id}`)).length;
+      // En la barra pone también lo de la máquina; en las mesas, solo los cócteles.
+      const pendiente = r
+        .pendientes(c)
+        .map((id) => r.receta(id))
+        .filter((x) => x.coctel || (mesa.barra && x.bebida))[ya];
+      if (!pendiente) continue;
+      const plan = pendiente.coctel ? this.pasosCoctel(b, pendiente) : this.pasosMaquina(b, pendiente);
+      if (!plan) continue;
+      const servir: Paso = {
+        destino: this.frenteMesa(mesa, true),
+        texto: `Sirviendo ${pendiente.nombre.toLowerCase()}`,
+        hacer: () => (r.interactuar(mesa.id), b.mano === null),
+      };
+      this.empezar(b, [...plan.pasos, servir], [`bar-${c.id}`, ...plan.reservas]);
+      return true;
+    }
+    return false;
+  }
+
+  private pasosMaquina(b: Bot, receta: Receta): { pasos: Paso[]; reservas: string[] } | null {
+    const r = this.r;
+    const maquina = r.estaciones.find((e) => e.tipo === 'bebidas');
+    const indice = r.bebidasMaquina.indexOf(receta);
+    if (!maquina || indice < 0) return null;
+    const texto = `Sirviendo ${receta.nombre.toLowerCase()}`;
+    return {
+      pasos: [{ destino: this.frenteEstacion(maquina, 'cocina'), texto, hacer: () => (r.tomarDe(maquina.id, indice), b.mano?.clase === 'bebida') }],
+      reservas: [],
+    };
+  }
+
+  /** Copa, ingredientes en su orden y, si hace falta, coctelera o licuadora. */
+  private pasosCoctel(b: Bot, receta: Receta): { pasos: Paso[]; reservas: string[] } | null {
+    const r = this.r;
+    const coctel = receta.coctel!;
+    const copas = r.estaciones.find((e) => e.tipo === 'copas');
+    if (!copas) return null;
+    const texto = `Preparando ${receta.nombre.toLowerCase()}`;
+    const pasos: Paso[] = [{ destino: this.frenteEstacion(copas, 'cocina'), texto, hacer: () => (r.interactuar(copas.id), b.mano?.clase === 'coctel') }];
+    for (const ingrediente of coctel.pasos) {
+      const echado = () => b.mano?.clase === 'coctel' && b.mano.pasos.includes(ingrediente);
+      if (ingrediente === 'hielo') {
+        const hielo = r.estaciones.find((e) => e.tipo === 'hielo');
+        if (!hielo) return null;
+        pasos.push({ destino: this.frenteEstacion(hielo, 'cocina'), texto, hacer: () => (r.interactuar(hielo.id), echado()) });
+        continue;
+      }
+      const botellero = r.estaciones.find((e) => e.tipo === 'botellero' && e.botellas.includes(ingrediente));
+      if (!botellero) return null;
+      const indice = botellero.botellas.indexOf(ingrediente);
+      pasos.push({ destino: this.frenteEstacion(botellero, 'cocina'), texto, hacer: () => (r.tomarDe(botellero.id, indice), echado()) });
+    }
+    const reservas: string[] = [];
+    if (coctel.metodo !== 'directo') {
+      const tipo = coctel.metodo === 'agitar' ? 'coctelera' : 'licuadora';
+      const e = r.estaciones.find((x) => x.tipo === tipo && !x.objeto && !this.reservado(x.id, b));
+      if (!e) return null;
+      reservas.push(e.id);
+      const donde = this.frenteEstacion(e, 'cocina');
+      const objetivo = coctel.metodo === 'agitar' ? (r.cfgBar.agitadoIdeal[0] + r.cfgBar.agitadoIdeal[1]) / 2 : 1.05;
+      pasos.push({ destino: donde, texto, hacer: () => (r.interactuar(e.id), b.mano === null && e.objeto?.clase === 'coctel') });
+      pasos.push({
+        destino: donde,
+        texto: coctel.metodo === 'agitar' ? 'Agitando' : texto,
+        mantener: (dt) => {
+          const o = e.objeto;
+          if (o?.clase !== 'coctel') return false;
+          if (coctel.metodo === 'agitar') return o.agitado < objetivo && r.usar(e.id, dt);
+          return o.licuado < objetivo;
+        },
+      });
+      pasos.push({ destino: donde, texto, hacer: () => (r.interactuar(e.id), b.mano?.clase === 'coctel') });
+    }
+    pasos.push({
+      destino: pasos[pasos.length - 1].destino,
+      texto,
+      hacer: () => b.mano?.clase === 'coctel' && recetaDelCoctel(b.mano, r.recetas)?.id === receta.id,
+    });
+    return { pasos, reservas };
   }
 
   /** Platos que faltan por preparar: pedidos pendientes menos lo que ya está hecho o en marcha. */

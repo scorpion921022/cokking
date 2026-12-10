@@ -17,6 +17,9 @@ export type ResumenDia = {
   salarios: number;
   alquiler: number;
   electricidad: number;
+  /** Fase 6: cócteles servidos y clientes del turno de noche. */
+  cocteles?: number;
+  clientesBar?: number;
   /** Unidades que quedaron en cocina al cerrar. */
   desperdicio: number;
   /** Unidades de stock retiradas por caducar. */
@@ -66,6 +69,8 @@ export type EstadoPartida = {
   reputacionBase?: number;
   /** Veces que se ha reabierto tras una quiebra. */
   reaperturas?: number;
+  /** Fase 6: barra de bar comprada. */
+  barra?: boolean;
 };
 
 type Licencia = Balance['licencias'][number];
@@ -146,6 +151,7 @@ export class Partida {
     e.personal = [];
     e.finiquitos = 0;
     e.local = this.balance.locales[0].id;
+    e.barra = false;
     e.historial = [];
     e.reaperturas = (e.reaperturas ?? 0) + 1;
     e.menu = e.menu.filter((m) => this.recetaConLicencia(m.recetaId));
@@ -286,6 +292,7 @@ export class Partida {
       ampliado: this.ampliado,
       personal: this.estado.personal,
       colocacion: this.estado.colocacion ?? {},
+      barra: !!this.estado.barra,
     });
     return this.jornada;
   }
@@ -298,6 +305,7 @@ export class Partida {
     j.ctx.ampliado = this.ampliado;
     j.ctx.personal = this.estado.personal;
     j.ctx.colocacion = this.estado.colocacion ?? {};
+    j.ctx.barra = !!this.estado.barra;
     j.sincronizarLocal();
     j.plantilla.sincronizar();
   }
@@ -325,7 +333,8 @@ export class Partida {
     const alquiler = dia > e.alquilerPrepagadoHasta ? this.local.alquiler : 0;
     const fuegos = r.estaciones.filter((s) => s.tipo === 'plancha' || s.tipo === 'freidora' || s.tipo === 'olla').length;
     const luces = this.decoracionComprada().reduce((t, d) => t + d.luz, 0);
-    const electricidad = Math.round((g.electricidadBase + g.electricidadPorFuego * fuegos + luces) * 100) / 100;
+    const luzNoche = r.turnoNoche ? this.balance.bar.luzNoche : 0;
+    const electricidad = Math.round((g.electricidadBase + g.electricidadPorFuego * fuegos + luces + luzNoche) * 100) / 100;
     const finiquitos = e.finiquitos ?? 0;
     e.finiquitos = 0;
     const salarios = e.personal.reduce((t, x) => t + x.salario, 0) + finiquitos;
@@ -361,6 +370,15 @@ export class Partida {
     const caducadosUnidades = caducados.reduce((s, l) => s + l.cantidad, 0);
     if (caducadosUnidades > 0) avisos.push(`Se han tirado ${caducadosUnidades} ingredientes caducados`);
     if (sobrantes.length > 0) avisos.push(`Quedaron ${sobrantes.length} ingredientes sin usar en la cocina`);
+    if (r.turnoNoche) {
+      avisos.push(
+        r.stats.clientesBar
+          ? `Bar de noche: ${r.stats.clientesBar} cliente${r.stats.clientesBar > 1 ? 's' : ''} y ${Math.round(r.stats.ventasBar)} € (luz ${this.balance.bar.luzNoche} €)`
+          : `El bar abrió de noche pero no atendió a nadie (luz ${this.balance.bar.luzNoche} €)`,
+      );
+    } else if (this.estado.barra && !r.bebidasBar.length) {
+      avisos.push('El bar no abrió de noche: pon cerveza, vino o cócteles en el menú');
+    }
     if (e.caja < 0) avisos.push(`Caja en negativo (${e.cierresNegativos}/${q.cierresNegativosSeguidos} antes de la quiebra)`);
     else if (e.caja < q.avisoCaja) avisos.push('Queda poco dinero en caja');
     if (dia + 1 === e.alquilerPrepagadoHasta + 1) avisos.push(`Desde mañana se paga alquiler: ${this.local.alquiler} € al día`);
@@ -379,6 +397,8 @@ export class Partida {
       salarios,
       alquiler,
       electricidad,
+      cocteles: r.stats.cocteles,
+      clientesBar: r.stats.clientesBar,
       desperdicio: sobrantes.length,
       caducados: caducadosUnidades,
       valorPerdido,
@@ -437,6 +457,9 @@ export class Partida {
     const l = this.balance.licencias.find((x) => x.id === id);
     if (!l) return 'Licencia desconocida';
     if (this.tieneLicencia(id)) return 'Ya la tienes';
+    const falta = (l.requiere ?? []).find((x) => !this.tieneLicencia(x));
+    if (falta) return `Antes necesitas la licencia de ${this.balance.licencias.find((x) => x.id === falta)?.nombre.toLowerCase() ?? falta}`;
+    if (l.requiereBarra && !this.estado.barra) return 'Necesitas la barra de bar (pestaña Local)';
     if (this.reputacion < l.reputacion) return `Necesitas ${l.reputacion.toString().replace('.', ',')}★ de reputación`;
     return null;
   }
@@ -541,6 +564,35 @@ export class Partida {
   }
 
   // ---------------------------------------------------------------------------
+  // Fase 6: barra de bar
+
+  get tieneBarra(): boolean {
+    return !!this.estado.barra;
+  }
+
+  /** Motivo por el que no se puede comprar la barra, o null. */
+  motivoBarra(): string | null {
+    if (this.estado.barra) return 'Ya tienes la barra';
+    const cfg = this.balance.bar;
+    const orden = this.balance.locales.map((l) => l.id);
+    if (orden.indexOf(this.local.id) < orden.indexOf(cfg.local)) {
+      return `Necesitas el ${this.balance.locales.find((l) => l.id === cfg.local)?.nombre.toLowerCase() ?? 'local mediano'}`;
+    }
+    return null;
+  }
+
+  comprarBarra(): ResultadoCompra {
+    const motivo = this.motivoBarra();
+    if (motivo) return { ok: false, motivo };
+    const r = this.pagar(this.balance.bar.precio);
+    if (r.ok) {
+      this.estado.barra = true;
+      this.refrescarJornada();
+    }
+    return r;
+  }
+
+  // ---------------------------------------------------------------------------
   // Modo edición del local
 
   get estadoLocal(): EstadoLocal {
@@ -579,8 +631,10 @@ export class Partida {
     const rng = createSeededRandom(this.estado.semilla * 7 + this.dia * 104729);
     const lista: Empleado[] = [];
     const colores = [0x2b3a4a, 0x7a3b5e, 0x3d6b4f, 0x8a5a2b, 0x4a4f8a, 0x6b2f2f];
+    // El bartender solo se presenta si hay barra (y así no cambian los candidatos de siempre).
+    const roles = cfg.roles.filter((r) => !r.requiereBarra || this.estado.barra);
     for (let i = 0; i < cfg.maxCandidatos; i += 1) {
-      const rol = cfg.roles[Math.floor(rng() * cfg.roles.length)];
+      const rol = roles[Math.floor(rng() * roles.length)];
       const velocidad = Math.round((1 + (rng() * 2 - 1) * cfg.variacion) * 100) / 100;
       const destreza = Math.round((1 + (rng() * 2 - 1) * cfg.variacion) * 100) / 100;
       const salario = Math.round(rol.salarioBase * (velocidad + destreza) / 2);

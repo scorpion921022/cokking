@@ -1,4 +1,4 @@
-import { NOMBRE_BEBIDA, NOMBRE_INGREDIENTE, nombreObjeto } from '../sim/items';
+import { NOMBRE_BEBIDA, NOMBRE_INGREDIENTE, nombreBotellaItem, nombreObjeto } from '../sim/items';
 import type { Partida, ResumenDia } from '../sim/Partida';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Cliente, Estacion, Receta, TipoIngrediente } from '../sim/types';
@@ -30,9 +30,38 @@ export const COLOR_BEBIDA: Record<string, string> = {
   cafe: '#5b3a26',
   cerveza: '#e8b23a',
   vino: '#7b1e3a',
+  cubaLibre: '#5a2a17',
+  mojito: '#7fc46a',
+  daiquiri: '#e9e4b8',
+  pinaColada: '#f4d25a',
+  canchanchara: '#e0a326',
+  mulata: '#7b4a2c',
 };
 
-export function chipsReceta(receta: Receta, detalle = false): string {
+/** Color de cada ingrediente de bar (fase 6). */
+export const COLOR_BOTELLA: Record<string, string> = {
+  ron: '#d9a441',
+  cola: '#4a2015',
+  pina: '#f6d65a',
+  coco: '#efe6d2',
+  cacao: '#6b3a22',
+  lima: '#9bd35a',
+  menta: '#4fae5a',
+  azucar: '#f5f1e6',
+  miel: '#e0a326',
+  hielo: '#bfe6ff',
+};
+
+const NOMBRE_METODO = { directo: 'directo en el vaso', agitar: 'agitar en la coctelera', licuar: 'licuadora' };
+
+export function chipsReceta(receta: Receta, detalle = false, corto = false): string {
+  if (receta.coctel && !corto) {
+    // Los cócteles van en orden: se numeran los pasos.
+    const pasos = receta.coctel.pasos
+      .map((p, i) => `<span class="chip paso"><i>${i + 1}</i><b style="background:${COLOR_BOTELLA[p] ?? '#888'}"></b>${nombreBotellaItem(p)}</span>`)
+      .join('');
+    return `${pasos}<span class="chip metodo metodo-${receta.coctel.metodo}">${NOMBRE_METODO[receta.coctel.metodo]}</span>`;
+  }
   if (receta.bebida) {
     return `<span class="chip bebida"><b style="background:${COLOR_BEBIDA[receta.bebida] ?? '#888'}"></b>${NOMBRE_BEBIDA[receta.bebida] ?? receta.nombre}</span>`;
   }
@@ -46,7 +75,15 @@ export function chipsReceta(receta: Receta, detalle = false): string {
 
 export type Aviso = 'urgente' | 'info' | 'logro';
 
-const NOMBRE_FASE = { preparacion: 'Preparación', servicio: 'Servicio', ultimos: 'Últimos clientes', cerrado: 'Cerrado' };
+const NOMBRE_FASE = { preparacion: 'Preparación', servicio: 'Servicio', ultimos: 'Últimos clientes', noche: 'Bar de noche', cerrado: 'Cerrado' };
+
+/** "Mesa 2" o "Barra 3" según dónde se haya sentado. */
+export function nombreSitio(sim: Restaurant, mesaId: string | null): string {
+  const mesa = sim.mesas.find((m) => m.id === mesaId);
+  if (!mesa) return '';
+  const lista = sim.mesas.filter((m) => !!m.barra === !!mesa.barra);
+  return `${mesa.barra ? 'Barra' : 'Mesa'} ${lista.indexOf(mesa) + 1}`;
+}
 
 export type AccionesHud = {
   empezar: () => void;
@@ -108,12 +145,14 @@ export class Hud {
         ? sim.balance.jornada.segundosPreparacion
         : sim.fase === 'ultimos'
           ? sim.balance.jornada.segundosGraciaCierre
-          : sim.duracion;
+          : sim.fase === 'noche'
+            ? sim.balance.bar.duracionNoche
+            : sim.duracion;
     const m = Math.floor(restante / 60);
     const s = Math.floor(restante % 60);
     this.reloj.textContent = `${m}:${s.toString().padStart(2, '0')}`;
     this.relojBarra.style.width = `${(restante / total) * 100}%`;
-    this.relojBarra.style.background = sim.fase === 'preparacion' ? '#7fc4e8' : restante < 30 ? '#e5493a' : '#f2c14e';
+    this.relojBarra.style.background = sim.fase === 'preparacion' ? '#7fc4e8' : sim.fase === 'noche' ? '#9b7bea' : restante < 30 ? '#e5493a' : '#f2c14e';
     const cabecera = `Día ${sim.ctx.dia} · ${NOMBRE_FASE[sim.fase]}`;
     if (cabecera !== this.cabecera) {
       this.cabecera = cabecera;
@@ -139,9 +178,14 @@ export class Hud {
         })
         .join('');
     } else if (objetivo?.tipo === 'bebidas') {
-      selector = sim.bebidasMenu
+      selector = sim.bebidasMaquina
         .map((r, i) => `<button type="button" data-indice="${i}" class="${i === objetivo.seleccion ? 'activo' : ''}">
             <kbd>${i + 1}</kbd><b style="background:${COLOR_BEBIDA[r.bebida!] ?? '#888'}"></b>${r.nombre}<small>${(r.coste ?? 0).toString().replace('.', ',')} €</small></button>`)
+        .join('');
+    } else if (objetivo?.tipo === 'botellero') {
+      selector = objetivo.botellas
+        .map((id, i) => `<button type="button" data-indice="${i}" class="${i === objetivo.seleccion ? 'activo' : ''}">
+            <kbd>${i + 1}</kbd><b style="background:${COLOR_BOTELLA[id] ?? '#888'}"></b>${nombreBotellaItem(id)}</button>`)
         .join('');
     }
     if (selector !== this.selectorHtml) {
@@ -161,7 +205,7 @@ export class Hud {
   }
 
   private ticket(sim: Restaurant, c: Cliente): string {
-    const mesa = sim.mesas.findIndex((m) => m.id === c.mesaId) + 1;
+    const sitio = nombreSitio(sim, c.mesaId);
     const fraccion = c.paciencia / c.pacienciaMax;
     // Se redondea para no reescribir el DOM en cada fotograma.
     const paso = Math.round(fraccion * 40) / 40;
@@ -190,8 +234,8 @@ export class Hud {
       }
     }
     const pac = c.fase === 'comiendo' ? '' : barra(paso, colorPaciencia(paso), 168);
-    return `<article class="ticket ticket-${c.fase}" data-mesa="${mesa}">
-      <header><span class="ticket-mesa">Mesa ${mesa}${tipo}</span><strong>${estado}</strong></header>
+    return `<article class="ticket ticket-${c.fase}" data-mesa="${sitio}">
+      <header><span class="ticket-mesa">${sitio}${tipo}</span><strong>${estado}</strong></header>
       <div class="ticket-cuerpo">${cuerpo}</div>${pac}</article>`;
   }
 
@@ -224,6 +268,8 @@ export class Hud {
           <div><span>Clientes perdidos</span><strong class="${r.perdidos ? 'malo' : ''}">${r.perdidos}</strong></div>
           <div><span>Platos quemados</span><strong class="${stats.platosQuemados ? 'malo' : ''}">${stats.platosQuemados}</strong></div>
           <div><span>Incendios</span><strong class="${stats.incendios ? 'malo' : ''}">${stats.incendios}</strong></div>
+          ${stats.cocteles ? `<div><span>Cócteles</span><strong>${stats.cocteles}</strong></div>` : ''}
+          ${stats.clientesBar ? `<div><span>Bar de noche</span><strong>${stats.clientesBar} · ${e(stats.ventasBar)}</strong></div>` : ''}
         </div>
         <table class="cuentas">
           <tr><td>Ventas</td><td>+${e(r.ventas)}</td></tr>

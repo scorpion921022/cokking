@@ -152,10 +152,10 @@ export class SalaRestaurante extends SalaJuego {
     if (Date.now() - this.ultimoGuardado > GUARDADO_MS) this.guardar();
   }
 
-  /** Estado visible desde la ciudad: preparando, abierto (sirviendo) o cerrando. */
+  /** Estado visible desde la ciudad: preparando, abierto (sirviendo), bar (turno de noche) o cerrando. */
   private publicar(): void {
     const r = this.sala.partida.jornada;
-    const estado = this.sala.fase !== 'jugando' ? 'cerrando' : r?.fase === 'servicio' ? 'abierto' : r?.fase === 'preparacion' ? 'preparando' : 'cerrando';
+    const estado = this.sala.fase !== 'jugando' ? 'cerrando' : r?.fase === 'servicio' ? 'abierto' : r?.fase === 'noche' ? 'bar' : r?.fase === 'preparacion' ? 'preparando' : 'cerrando';
     if (estado === this.estadoPublico) return;
     this.estadoPublico = estado;
     this.setMetadata({ restauranteId: this.ficha.id, nombre: this.ficha.nombre, estado });

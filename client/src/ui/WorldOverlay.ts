@@ -60,6 +60,16 @@ export function barra(valor: number, color: string, ancho = 56): string {
   return `<div class="barra" style="width:${ancho}px"><i style="width:${p.toFixed(0)}%;background:${color}"></i></div>`;
 }
 
+/**
+ * Fase 6: medidor del agitado de la coctelera. La aguja avanza mientras se
+ * mantiene Espacio; hay que soltar con ella en la zona verde.
+ */
+export function medidorAgitado(agitado: number, cfg: { agitadoIdeal: number[]; agitadoMaximo: number }, ancho = 84): string {
+  const pct = (v: number) => ((Math.min(v, cfg.agitadoMaximo) / cfg.agitadoMaximo) * 100).toFixed(1);
+  const [a, b] = cfg.agitadoIdeal;
+  return `<div class="medidor-agitado" style="width:${ancho}px"><b style="left:${pct(a)}%;width:${(Number(pct(b)) - Number(pct(a))).toFixed(1)}%"></b><i style="left:${pct(agitado)}%"></i></div>`;
+}
+
 /** Color de paciencia: verde → amarillo → rojo (GDD sección 6). */
 export function colorPaciencia(fraccion: number): string {
   if (fraccion > 0.55) return '#5cc96b';

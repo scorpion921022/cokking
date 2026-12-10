@@ -6,7 +6,7 @@ import empleoJson from '../config/empleo.json';
  * restaurante (sueldos al cierre) y el servidor (ofertas, tablón).
  */
 
-export type RolJugador = 'cocinero' | 'camarero' | 'ayudante' | 'friegaplatos';
+export type RolJugador = 'cocinero' | 'camarero' | 'ayudante' | 'friegaplatos' | 'bartender';
 
 export type ConfigEmpleo = {
   roles: RolJugador[];
@@ -27,6 +27,7 @@ export const NOMBRE_ROL: Record<RolJugador, string> = {
   camarero: 'Camarero',
   ayudante: 'Ayudante de cocina',
   friegaplatos: 'Friegaplatos',
+  bartender: 'Bartender',
 };
 
 /** Un jugador contratado en el restaurante de otro. */

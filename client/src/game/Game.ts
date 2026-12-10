@@ -9,16 +9,17 @@ import { ChefView, CustomersView, StaffView } from '../render/Characters';
 import { KitchenView, type AspectoLocal } from '../render/KitchenView';
 import { ajustarARejilla } from '../sim/Colocacion';
 import { disposeGeometrias, disposeMateriales } from '../render/materials';
-import { NOMBRE_INGREDIENTE, nombreObjeto, procesoDeCorte } from '../sim/items';
+import { NOMBRE_INGREDIENTE, nombreBotellaItem, nombreObjeto, procesoDeCorte } from '../sim/items';
+import { licuadoAguado, puntoAgitado } from '../sim/Bar';
 import { CLAVE_GUARDADO, Partida } from '../sim/Partida';
 import type { Restaurant } from '../sim/Restaurant';
-import type { Balance, Estacion, EventoJuego, Layout, Proceso } from '../sim/types';
+import type { Balance, Estacion, EventoJuego, Layout, Objeto, Proceso } from '../sim/types';
 import { AudioSystem } from '../systems/AudioSystem';
 import { CameraRig } from '../systems/CameraRig';
 import { DebugTools, type DebugTuning } from '../systems/DebugTools';
-import { Hud, chipsReceta, estrellas } from '../ui/Hud';
+import { Hud, chipsReceta, estrellas, nombreSitio } from '../ui/Hud';
 import { PanelGestion } from '../ui/PanelGestion';
-import { WorldOverlay, barra, colorPaciencia } from '../ui/WorldOverlay';
+import { WorldOverlay, barra, colorPaciencia, medidorAgitado } from '../ui/WorldOverlay';
 import { Api, Conexion, type Bienvenida, type Destino, type RespuestaGestion } from '../net/Red';
 import { CIUDAD } from '../sim/Ciudad';
 import { PanelEmpleo, nombreRol } from '../ui/PanelEmpleo';
@@ -98,6 +99,10 @@ export class Game {
   /** Banco de pruebas sin servidor (`?pruebas`): el único modo local que queda. */
   private readonly modoLocal = new URLSearchParams(location.search).has('pruebas');
   private sol!: THREE.DirectionalLight;
+  private readonly cielo = new THREE.HemisphereLight('#fff6e6', '#6c5a48', 1.6);
+  private readonly luzCocina = new THREE.PointLight('#ffd9a0', 12, 12, 2);
+  /** 0 de día, 1 de noche (turno de bar, fase 6): se mezcla poco a poco. */
+  private noche = 0;
   private aspectoActual = '';
   /** Modo edición del local: pieza arrastrada y desde dónde. */
   private editando = false;
@@ -297,6 +302,7 @@ export class Game {
       decoracion: [...this.partida.estado.decoracion],
       mobiliario: this.partida.nivelMejora('mobiliario'),
       colocacion: { ...(this.partida.estado.colocacion ?? {}) },
+      barra: this.partida.tieneBarra,
     };
   }
 
@@ -312,7 +318,7 @@ export class Game {
     this.aspectoActual = JSON.stringify(aspecto);
     this.jugador = new Player(this.cocina.obstaculos);
     const s = this.layout.sala;
-    this.cameraRig.ajustarLocal(aspecto.ampliado ? this.layout.ampliacion.minX : s.minX, s.maxX);
+    this.cameraRig.ajustarLocal(aspecto.ampliado ? this.layout.ampliacion.minX : s.minX, aspecto.barra ? this.layout.bar.maxX : s.maxX);
   }
 
   /** Tras una compra en el panel: si cambia el aspecto del local, se reconstruye conservando al chef. */
@@ -411,7 +417,7 @@ export class Game {
     this.scene.background = new THREE.Color('#9cc7d9');
     this.scene.fog = new THREE.Fog('#9cc7d9', 30, 60);
 
-    this.scene.add(new THREE.HemisphereLight('#fff6e6', '#6c5a48', 1.6));
+    this.scene.add(this.cielo);
     const sol = new THREE.DirectionalLight('#fff0d6', 2.4);
     this.sol = sol;
     this.scene.add(sol.target);
@@ -428,9 +434,8 @@ export class Game {
     sol.shadow.normalBias = 0.02;
     this.scene.add(sol);
     // Luz cálida de la cocina para separar zonas.
-    const cocina = new THREE.PointLight('#ffd9a0', 12, 12, 2);
-    cocina.position.set(0, 3.2, -2.5);
-    this.scene.add(cocina);
+    this.luzCocina.position.set(0, 3.2, -2.5);
+    this.scene.add(this.luzCocina);
 
     this.scene.add(this.mundo);
     this.mundo.add(this.chef.raiz);
@@ -487,8 +492,33 @@ export class Game {
     const foco = this.red?.rol === 'cliente' && this.red.visita ? this.clientesVista.posicionCabeza(this.red.visita.clienteId, this.tmp)?.setY(0) : null;
     this.cameraRig.update(dt, foco ?? this.jugador.posicion, this.reducirMovimiento);
     this.seguirSol(null);
+    this.ajustarNoche(dt);
     this.publicarDiagnostico();
   }
+
+  /** Fase 6: de noche (turno de bar) el cielo oscurece y el sol se vuelve luz de luna. */
+  private ajustarNoche(dt: number): void {
+    const r = this.sim;
+    const objetivo = !this.ciudad.activo && (r.fase === 'noche' || (r.turnoNoche && r.fase !== 'cerrado')) ? 1 : 0;
+    this.noche += (objetivo - this.noche) * Math.min(1, dt * 1.5);
+    if (Math.abs(objetivo - this.noche) < 0.002) this.noche = objetivo;
+    if (this.noche === this.nocheAplicada) return;
+    this.nocheAplicada = this.noche;
+    const n = this.noche;
+    const fondo = (this.scene.background as THREE.Color).set('#9cc7d9').lerp(Game.COLOR_NOCHE, n);
+    (this.scene.fog as THREE.Fog | null)?.color.copy(fondo);
+    this.cielo.intensity = 1.6 - n * 1.25;
+    this.cielo.color.set('#fff6e6').lerp(Game.COLOR_LUNA, n * 0.6);
+    this.sol.intensity = 2.4 - n * 2.15;
+    this.sol.color.set('#fff0d6').lerp(Game.COLOR_LUNA, n);
+    this.luzCocina.intensity = 12 - n * 5;
+  }
+
+  /** Último valor de `noche` aplicado a las luces (para no recalcularlas en cada fotograma). */
+  private nocheAplicada = -1;
+
+  private static readonly COLOR_NOCHE = new THREE.Color('#151a33');
+  private static readonly COLOR_LUNA = new THREE.Color('#8aa4ff');
 
   /** En la ciudad el sol (y su sombra) acompaña al personaje; en el local vuelve a su sitio. */
   private seguirSol(foco: THREE.Vector3 | null): void {
@@ -501,7 +531,7 @@ export class Game {
       niebla.far = this.ciudad.activo ? 150 : 60;
     }
     const c = this.sol.shadow.camera;
-    const ancho = this.ciudad.activo ? 26 : 11;
+    const ancho = this.ciudad.activo ? 26 : this.partida?.tieneBarra || this.partida?.ampliado ? 15 : 11;
     if (c.right !== ancho) {
       c.left = -ancho;
       c.right = ancho;
@@ -680,7 +710,7 @@ export class Game {
     }
     const numero = this.input.consumirNumero();
     const tipoObjetivo = this.objetivoId ? this.sim.estacion(this.objetivoId)?.tipo : undefined;
-    if (numero !== null && this.objetivoId && (tipoObjetivo === 'dispensador' || tipoObjetivo === 'bebidas')) {
+    if (numero !== null && this.objetivoId && (tipoObjetivo === 'dispensador' || tipoObjetivo === 'bebidas' || tipoObjetivo === 'botellero')) {
       this.sim.tomarDe(this.objetivoId, numero);
     }
     this.trabajando = this.input.usando() && this.objetivoId !== null && this.sim.usar(this.objetivoId, dt);
@@ -1176,7 +1206,7 @@ export class Game {
     }
     const numero = this.input.consumirNumero();
     const tipoObjetivo = this.objetivoId ? this.sim.estacion(this.objetivoId)?.tipo : undefined;
-    if (numero !== null && this.objetivoId && (tipoObjetivo === 'dispensador' || tipoObjetivo === 'bebidas')) {
+    if (numero !== null && this.objetivoId && (tipoObjetivo === 'dispensador' || tipoObjetivo === 'bebidas' || tipoObjetivo === 'botellero')) {
       enviarMovimiento(true);
       red.conexion.enviar({ t: 'tomarDe', id: this.objetivoId, indice: numero });
     }
@@ -1197,7 +1227,7 @@ export class Game {
     const r = this.sim;
     const t = Math.max(0, Math.ceil(r.restante));
     const reloj = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-    const fase = { preparacion: 'preparando', servicio: 'abierto', ultimos: 'cerrando', cerrado: 'cerrado' }[r.fase];
+    const fase = { preparacion: 'preparando', servicio: 'abierto', ultimos: 'cerrando', noche: 'bar de noche', cerrado: 'cerrado' }[r.fase];
     const clientes = r.clientes.length;
     return `${icono} ${red.restaurante.nombre} · ${fase} ${reloj}${clientes ? ` · ${clientes} cliente${clientes > 1 ? 's' : ''}` : ''}`;
   }
@@ -1360,6 +1390,13 @@ export class Game {
         this.audio.tocar('campana');
         this.hud.avisar('Cerramos la puerta: atiende a los que quedan', 'urgente');
         break;
+      case 'abreBar':
+        this.audio.tocar('campana');
+        this.hud.avisar('🍸 Cae la noche: abre el bar. Solo bebidas y cócteles', 'logro');
+        break;
+      case 'coctel':
+        if (e.calidad >= 90) this.hud.avisar(`¡${this.sim.receta(e.recetaId).nombre} perfecto!`, 'logro');
+        break;
       case 'sinStock':
         this.panel.refrescar();
         break;
@@ -1439,6 +1476,13 @@ export class Game {
         }
       } else if (e.tipo === 'fregadero' && e.pila > 0) {
         this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, `<span class="contador">${e.pila} sucio${e.pila > 1 ? 's' : ''}</span>${e.progreso > 0 ? barra(e.progreso, '#7fd3ff') : ''}`);
+      } else if (e.tipo === 'coctelera' && o?.clase === 'coctel') {
+        // Minijuego: soltar Espacio con la aguja en la zona verde.
+        this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, medidorAgitado(o.agitado, this.balance.bar), puntoAgitado(this.balance.bar, o.agitado) === 'aguado' ? 'parpadeo' : '');
+      } else if (e.tipo === 'licuadora' && o?.clase === 'coctel') {
+        if (o.licuado < 1) this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, barra(o.licuado, '#5cc96b'));
+        else if (licuadoAguado(this.balance.bar, o)) this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, '<span class="alerta">¡Aguado!</span>', 'parpadeo');
+        else this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, '<span class="listo">✔</span>', 'parpadeo');
       } else if (e.tipo === 'platos') {
         this.overlay.poner(`e-${e.id}`, this.tmp, this.camera, `<span class="contador ${e.pila === 0 ? 'vacio' : ''}">${e.pila} limpio${e.pila === 1 ? '' : 's'}</span>`);
       }
@@ -1469,7 +1513,7 @@ export class Game {
         case 'esperandoComida':
           html = `${anillo}<span class="chips">${this.sim
             .pendientes(c)
-            .map((r) => chipsReceta(this.sim.receta(r)))
+            .map((r) => chipsReceta(this.sim.receta(r), false, true))
             .join('<i class="mas">+</i>')}</span>`;
           break;
         case 'esperandoCuenta':
@@ -1492,6 +1536,9 @@ export class Game {
         default:
           break;
       }
+      // En la barra los taburetes están juntos: las burbujas se escalonan para no taparse.
+      const sitio = c.mesaId ? this.sim.mesa(c.mesaId) : undefined;
+      if (sitio?.barra && this.sim.mesas.filter((m) => m.barra).indexOf(sitio) % 2) this.tmp.y += 0.45;
       if (html) this.overlay.poner(`c-${c.id}`, this.tmp, this.camera, html, clase);
     }
   }
@@ -1670,8 +1717,7 @@ export class Game {
       };
       return nombres[e.tipo];
     }
-    const i = this.sim.mesas.findIndex((m) => m.id === id);
-    return i >= 0 ? `Mesa ${i + 1}` : '';
+    return nombreSitio(this.sim, id);
   }
 
   /** Texto de ayuda contextual: qué hace E y Espacio ahora mismo. */
@@ -1705,6 +1751,8 @@ export class Game {
         if (!bebidas.length) return 'Sin bebidas en el menú: licencia de refrescos (Tab)';
         if (!mano) return `${k('E')} servir ${bebidas[Math.min(e.seleccion, bebidas.length - 1)].nombre.toLowerCase()} · ${k('1')}–${k(String(bebidas.length))} elegir`;
       }
+      const bar = this.pistaBar(e, mano);
+      if (bar !== null) return bar;
       if (e.tipo === 'platos' && !mano) return `${k('E')} coger plato limpio`;
       if (e.tipo === 'extintor' && !mano && e.tieneExtintor) return `${k('E')} coger extintor`;
       if ((e.tipo === 'plancha' || e.tipo === 'freidora' || e.tipo === 'olla') && mano?.clase === 'ingrediente' && !e.objeto) {
@@ -1723,7 +1771,7 @@ export class Game {
       case 'pidiendo':
         return `${k('E')} tomar el pedido`;
       case 'esperandoComida':
-        return mano?.clase === 'plato' || mano?.clase === 'bebida'
+        return mano?.clase === 'plato' || mano?.clase === 'bebida' || mano?.clase === 'coctel'
           ? `${k('E')} servir`
           : `Esperan: ${this.sim.pendientes(c).map((r) => this.sim.receta(r).nombre.toLowerCase()).join(' y ')}`;
       case 'esperandoCuenta':
@@ -1731,6 +1779,48 @@ export class Game {
       default:
         return 'Están comiendo';
     }
+  }
+
+  /** Pistas de las estaciones del bar (fase 6), o null si no es del bar. */
+  private pistaBar(e: Estacion, mano: Objeto | null): string | null {
+    const k = (t: string) => `<kbd>${t}</kbd>`;
+    const copa = mano?.clase === 'coctel' ? mano : null;
+    const siguiente = (): string => {
+      // Qué toca echar ahora según el cóctel que piden y lo que ya lleva la copa.
+      if (!copa) return '';
+      const pedidos = this.sim.clientes.filter((c) => c.fase === 'esperandoComida').flatMap((c) => this.sim.pendientes(c).map((id) => this.sim.receta(id)));
+      const receta = pedidos.find((r) => r.coctel && copa.pasos.every((p, i) => r.coctel!.pasos[i] === p));
+      const toca = receta?.coctel?.pasos[copa.pasos.length];
+      return toca ? ` · toca: ${nombreBotellaItem(toca).toLowerCase()}` : '';
+    };
+    switch (e.tipo) {
+      case 'copas':
+        if (!mano) return `${k('E')} coger una copa`;
+        return copa && !copa.pasos.length ? `${k('E')} dejar la copa` : '';
+      case 'botellero': {
+        const sel = e.botellas[e.seleccion] ?? e.botellas[0];
+        if (!copa) return `Coge una copa para echar ${nombreBotellaItem(sel).toLowerCase()} · ${k('1')}–${k(String(e.botellas.length))} elegir`;
+        return `${k('E')} echar ${nombreBotellaItem(sel).toLowerCase()} · ${k('1')}–${k(String(e.botellas.length))} elegir${siguiente()}`;
+      }
+      case 'hielo':
+        return copa ? `${k('E')} echar hielo${siguiente()}` : 'Coge una copa para echar hielo';
+      case 'coctelera': {
+        const o = e.objeto;
+        if (o?.clase === 'coctel' && !mano) {
+          const punto = puntoAgitado(this.balance.bar, o.agitado);
+          return punto === 'poco'
+            ? `Mantén ${k('Espacio')} para agitar y suelta en la zona verde`
+            : `${k('E')} servir en la copa${punto === 'aguado' ? ' (se ha aguado)' : ' · ¡en su punto!'}`;
+        }
+        return copa ? `${k('E')} poner en la coctelera` : '';
+      }
+      case 'licuadora': {
+        const o = e.objeto;
+        if (o?.clase === 'coctel' && !mano) return o.licuado < 1 ? 'Licuando…' : `${k('E')} servir en la copa`;
+        return copa ? `${k('E')} poner en la licuadora` : '';
+      }
+    }
+    return null;
   }
 
   private render(): void {
@@ -1771,7 +1861,7 @@ export class Game {
         this.montarDia(this.fase !== 'inicio');
       },
       setState: (nombre: string) => {
-        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'licencias', 'personal', 'local', 'edicion', 'complete'].includes(nombre)) {
+        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'licencias', 'personal', 'local', 'edicion', 'complete', 'bar', 'noche', 'barra'].includes(nombre)) {
           throw new Error(`Estado de prueba desconocido: ${nombre}`);
         }
         this.guardar = false;
@@ -1811,6 +1901,8 @@ export class Game {
           this.jugador.colocar(-1.2, -2.6, 0.4);
           this.sim.sacarEventos();
         }
+        if (nombre === 'bar' || nombre === 'noche') this.prepararEscenaBar(nombre === 'noche');
+        if (nombre === 'barra') this.prepararEscenaBar(false, false);
         if (nombre === 'complete') {
           (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
           // Un cliente bien servido y otro que se cansa de esperar.
@@ -1891,11 +1983,60 @@ export class Game {
     this.sim.abrir();
   }
 
+  /**
+   * Solo pruebas (fase 6): local mediano con barra, coctelería y bartender.
+   * `noche`: avanza hasta el turno de noche con clientes en la barra.
+   */
+  private prepararEscenaBar(noche: boolean, conBartender = true): void {
+    const e = this.partida.estado;
+    e.local = 'mediano';
+    e.barra = true;
+    e.caja = 900;
+    e.licencias.push('refrescos', 'cervezaVino', 'cocteleria');
+    e.menu.push(...['cerveza', 'cubaLibre', 'mojito', 'pinaColada'].map((recetaId) => ({ recetaId, factor: 1 })));
+    const candidatos = this.partida.candidatos();
+    const base = candidatos[0];
+    if (conBartender) e.personal.push({ ...base, id: 'prueba-bartender', nombre: 'Yuli', rol: 'bartender', salario: 32 });
+    this.partida.jornada = null;
+    this.sim = this.partida.empezarDia();
+    this.construirLocal();
+    this.sim.abrir();
+    const r = this.sim;
+    (r as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
+    if (!conBartender) {
+      // Barra vacía para que el jugador prepare todo con el teclado.
+      this.jugador.colocar(8.5, -2.9, Math.PI);
+      r.sacarEventos();
+      return;
+    }
+    if (noche) {
+      r.tiempo = r.duracion;
+      r.update(0.1);
+      for (let i = 0; i < 20 && r.fase !== 'noche'; i += 1) r.update(0.1);
+      (r as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
+      r.crearCliente(['mojito'], 'bar');
+      r.crearCliente(['cerveza', 'cubaLibre'], 'bar');
+      r.crearCliente(['pinaColada'], 'bar');
+      for (let i = 0; i < 140; i += 1) r.update(0.1);
+    } else {
+      const c = r.crearCliente(['ensalada', 'mojito'], 'normal');
+      r.crearCliente(['cubaLibre'], 'bar');
+      for (let i = 0; i < 80; i += 1) r.update(0.1);
+      r.interactuar(c.mesaId!);
+    }
+    // El chef, en la coctelera con un mojito a medio agitar.
+    r.estacion('coctelera')!.objeto = { clase: 'coctel', pasos: ['menta', 'azucar', 'lima', 'ron', 'hielo'], agitado: 0.55, licuado: 0 };
+    r.enMano = null;
+    this.jugador.colocar(12.5, -2.9, Math.PI);
+    r.sacarEventos();
+    this.noche = noche ? 0.999 : 0;
+  }
+
   /** Solo pruebas: lleva la jornada hasta el cierre. */
   private terminarDia(): void {
     if (this.sim.fase === 'preparacion') this.sim.abrir();
     this.sim.tiempo = this.sim.duracion;
-    for (let i = 0; i < 600 && !this.sim.terminada; i += 1) this.sim.update(0.1);
+    for (let i = 0; i < 4000 && !this.sim.terminada; i += 1) this.sim.update(0.1);
     for (const e of this.sim.sacarEventos()) this.alEvento(e);
     if (this.fase === 'jugando') this.cerrarDia();
   }
