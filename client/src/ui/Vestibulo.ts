@@ -19,6 +19,8 @@ export class Vestibulo {
     private readonly alVolver: () => void,
     /** Salir a la ciudad (fase 4). */
     private readonly alCiudad: () => Promise<void> = async () => {},
+    /** Fase 5: ir a trabajar al restaurante que te contrató. */
+    private readonly alTrabajar: (restauranteId: string) => Promise<void> = async () => {},
   ) {
     this.el('#equipo-volver').addEventListener('click', () => {
       this.cerrar();
@@ -32,9 +34,19 @@ export class Vestibulo {
       void this.enviar(f.dataset.form!, boton?.value ?? '', datos);
     });
     this.raiz.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-entrar], [data-salir-cuenta], [data-ciudad]');
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-entrar], [data-salir-cuenta], [data-ciudad], [data-trabajar]');
       if (!b || b.disabled) return;
       if (b.dataset.ciudad) void this.salirACiudad(b);
+      else if (b.dataset.trabajar) {
+        b.disabled = true;
+        this.alTrabajar(b.dataset.trabajar).then(
+          () => this.cerrar(),
+          (err: Error) => {
+            b.disabled = false;
+            this.mostrarError(err.message);
+          },
+        );
+      }
       else if (b.dataset.entrar) void this.entrarEn(b.dataset.entrar);
       else {
         this.api.salir();
@@ -93,8 +105,11 @@ export class Vestibulo {
     this.titulo.textContent = `Hola, ${sesion.nombre}`;
     this.cuerpo.innerHTML = '<p class="equipo-nota">Cargando tus restaurantes…</p>';
     let lista: ResumenRestaurante[] = [];
+    let trabajo: Awaited<ReturnType<Api['yo']>>['trabajo'] = null;
     try {
-      lista = (await this.api.yo()).restaurantes;
+      const yo = await this.api.yo();
+      lista = yo.restaurantes;
+      trabajo = yo.trabajo ?? null;
     } catch (e) {
       if (!this.api.sesion) return this.dibujar();
       this.mostrarError((e as Error).message);
@@ -110,6 +125,13 @@ export class Vestibulo {
       .join('');
     this.cuerpo.innerHTML = `
       <button type="button" class="boton-principal boton-ciudad" data-ciudad="1">🏙️ Salir a la ciudad <small>pasea, come en otros restaurantes o trabaja un turno</small></button>
+      ${
+        trabajo
+          ? `<h3>Donde trabajas</h3><ul class="lista-menu lista-gestion"><li><div class="plato-info"><strong>${escapar(trabajo.restaurante)}</strong>
+              <span class="detalle">${escapar(trabajo.rol)} · ${trabajo.salario} € al día · ${trabajo.dias} día${trabajo.dias === 1 ? '' : 's'} cobrado${trabajo.dias === 1 ? '' : 's'}</span></div>
+              <button type="button" data-trabajar="${trabajo.restauranteId}">Ir a trabajar</button></li></ul>`
+          : ''
+      }
       <h3>Tus restaurantes</h3>
       <ul class="lista-menu lista-gestion">${filas || '<li class="vacio">Aún no tienes ninguno: crea uno o únete con un código.</li>'}</ul>
       <div class="formularios-equipo">

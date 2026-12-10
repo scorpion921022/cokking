@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { Server, WebSocketTransport, matchMaker } from 'colyseus';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { Almacen, ErrorJuego, MAX_SOCIOS } from './Almacen';
+import { Almacen, ErrorJuego, MAX_SOCIOS, type FichaRestaurante } from './Almacen';
+import { EMPLEO, NOMBRE_ROL } from '../../client/src/sim/Empleo';
 import { CIUDAD, cargarPartida, partidaNueva } from './juego';
 import { fichaPublica } from './publico';
 import { SalaCiudad } from './SalaCiudad';
@@ -85,7 +86,13 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
       '/api/yo',
       ruta(async (_req, cuenta) => {
         const perfil = almacen.perfil(cuenta!);
-        return { ...perfil, inspirado: perfil.inspiradoHasta > Date.now(), restaurantes: await resumenRestaurantes(cuenta!) };
+        const t = almacen.trabajoDe(cuenta!);
+        return {
+          ...perfil,
+          inspirado: perfil.inspiradoHasta > Date.now(),
+          restaurantes: await resumenRestaurantes(cuenta!),
+          trabajo: t ? { restauranteId: t.restaurante.id, restaurante: t.restaurante.nombre, ...t.contrato } : null,
+        };
       }),
     );
     // Fase 4: ficha pública de un restaurante (cartel, carta y reseñas) para verla desde la ciudad.
@@ -96,7 +103,8 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
         if (!f) throw new ErrorJuego('Ese restaurante no existe');
         const salas = await matchMaker.query({ name: 'restaurante' });
         const viva = salas.find((s) => s.metadata?.restauranteId === f.id);
-        return fichaPublica(f, viva?.metadata?.estado as string | undefined);
+        const seBusca = almacen.ofertasDe(f.id).filter((o) => !o.a).map((o) => o.rol);
+        return fichaPublica(f, viva?.metadata?.estado as string | undefined, { seBusca, empleador: almacen.empleador(f) });
       }),
     );
     // Reabrir tras la quiebra pagando con la cartera (GDD sección 13).
@@ -130,7 +138,7 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
       '/api/avisos',
       ruta((_req, cuenta) => {
         almacen.visto(cuenta!);
-        return { invitaciones: almacen.invitacionesDe(cuenta!) };
+        return almacen.avisosDe(cuenta!);
       }),
     );
     app.get(
@@ -152,6 +160,110 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
       ruta((req, cuenta) => {
         const r = almacen.responder(cuenta!, String(req.params.id), Boolean(req.body?.aceptar));
         return r ? { id: r.id, nombre: r.nombre } : { ok: true };
+      }),
+    );
+    // -------------------------------------------------------------------------
+    // Fase 5: empleo entre jugadores (tablón, ofertas, contratos y valoraciones)
+
+    const SOCIO = (req: Request, cuenta: string): FichaRestaurante => {
+      const f = almacen.restaurante(String(req.params.id));
+      if (!f || !almacen.esSocio(f, cuenta)) throw new ErrorJuego('No eres socio de ese restaurante');
+      return f;
+    };
+    /** La sala viva de un restaurante (si alguien está dentro). */
+    async function salaViva(id: string): Promise<SalaRestaurante | null> {
+      const salas = await matchMaker.query({ name: 'restaurante' });
+      const s = salas.find((x) => x.metadata?.restauranteId === id);
+      return s ? ((matchMaker.getLocalRoomById(s.roomId) as SalaRestaurante | undefined) ?? null) : null;
+    }
+
+    app.get(
+      '/api/empleo',
+      ruta((_req, cuenta) => {
+        almacen.visto(cuenta!);
+        const t = almacen.trabajoDe(cuenta!);
+        return {
+          perfil: almacen.perfilEmpleo(cuenta!),
+          trabajo: t ? { restauranteId: t.restaurante.id, restaurante: t.restaurante.nombre, parcela: t.restaurante.parcela ?? null, ...t.contrato } : null,
+          ofertas: almacen.avisosDe(cuenta!).ofertas,
+          tablon: almacen.ofertasPublicas().filter((o) => !almacen.deCuenta(cuenta!).some((r) => r.id === o.restauranteId)),
+          roles: EMPLEO.roles.map((id) => ({ id, nombre: NOMBRE_ROL[id], minimo: EMPLEO.salarioMinimo[id] })),
+          presenciaMinima: EMPLEO.presenciaMinima,
+        };
+      }),
+    );
+    app.post(
+      '/api/empleo/buscar',
+      ruta((req, cuenta) => {
+        almacen.buscarTrabajo(cuenta!, Boolean(req.body?.si));
+        return { ok: true, buscaTrabajo: Boolean(req.body?.si) };
+      }),
+    );
+    app.post(
+      '/api/empleo/renunciar',
+      ruta(async (_req, cuenta) => {
+        const t = almacen.trabajoDe(cuenta!);
+        if (!t) throw new ErrorJuego('No trabajas en ningún restaurante');
+        (await salaViva(t.restaurante.id))?.echar(cuenta!, `Has dejado tu trabajo en ${t.restaurante.nombre}`);
+        almacen.terminarContrato(t.restaurante.id, cuenta!, 'renuncia');
+        return { ok: true };
+      }),
+    );
+    app.get(
+      '/api/restaurantes/:id/empleo',
+      ruta(async (req, cuenta) => {
+        const f = SOCIO(req, cuenta!);
+        const sala = await salaViva(f.id);
+        const dentro = new Set(sala ? [...sala.cuentasDentro()].map((c) => c.toLowerCase()) : []);
+        return {
+          empleados: (f.empleados ?? []).map((c) => ({ ...c, dentro: dentro.has(c.cuenta.toLowerCase()), perfil: almacen.perfilEmpleo(c.cuenta) })),
+          candidatos: almacen.buscadores(f),
+          ofertas: almacen.ofertasDe(f.id),
+          empleador: almacen.empleador(f),
+          roles: EMPLEO.roles.map((id) => ({ id, nombre: NOMBRE_ROL[id], minimo: EMPLEO.salarioMinimo[id] })),
+          max: EMPLEO.maxEmpleadosPorRestaurante,
+          presenciaMinima: EMPLEO.presenciaMinima,
+        };
+      }),
+    );
+    app.post(
+      '/api/restaurantes/:id/ofertas',
+      ruta((req, cuenta) => {
+        const f = SOCIO(req, cuenta!);
+        const o = almacen.ofrecer(cuenta!, f.id, req.body?.rol, req.body?.salario, req.body?.a ? String(req.body.a) : null);
+        return { ok: true, oferta: o };
+      }),
+    );
+    app.post(
+      '/api/restaurantes/:id/despedir',
+      ruta(async (req, cuenta) => {
+        const f = SOCIO(req, cuenta!);
+        const contrato = almacen.contratoEn(f, String(req.body?.cuenta ?? ''));
+        if (!contrato) throw new ErrorJuego('Ese jugador no trabaja aquí');
+        const pagado = (await salaViva(f.id))?.despedir(contrato, `Te han despedido de ${f.nombre}`) ?? 0;
+        almacen.terminarContrato(f.id, contrato.cuenta, 'despido', cuenta!);
+        return { ok: true, pagado };
+      }),
+    );
+    app.post(
+      '/api/ofertas/:id/retirar',
+      ruta((req, cuenta) => {
+        almacen.retirarOferta(cuenta!, String(req.params.id));
+        return { ok: true };
+      }),
+    );
+    app.post(
+      '/api/ofertas/:id',
+      ruta((req, cuenta) => {
+        const r = almacen.responderOferta(cuenta!, String(req.params.id), Boolean(req.body?.aceptar));
+        return r ? { id: r.id, nombre: r.nombre, parcela: r.parcela ?? null } : { ok: true };
+      }),
+    );
+    app.post(
+      '/api/valoraciones/:id',
+      ruta((req, cuenta) => {
+        almacen.valorar(cuenta!, String(req.params.id), Number(req.body?.estrellas));
+        return { ok: true };
       }),
     );
     app.post(

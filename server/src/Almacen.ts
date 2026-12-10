@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { EMPLEO, NOMBRE_ROL, estrellasValidas, media, motivoOferta, type Contrato, type RolJugador } from '../../client/src/sim/Empleo';
 
 /**
  * Persistencia en disco con ficheros JSON (sin servicios externos: funciona en
@@ -16,6 +17,12 @@ export type Cuenta = {
   cartera?: number;
   /** Hasta cuándo (ms) va inspirado tras comer en otro restaurante. */
   inspiradoHasta?: number;
+  /** Fase 5: aparece en el tablón de empleo como "busco trabajo". */
+  buscaTrabajo?: boolean;
+  /** Días cobrados por puesto (trabajando para jugadores o en restaurantes de la ciudad). */
+  experiencia?: Partial<Record<RolJugador, number>>;
+  /** Valoraciones recibidas como empleado (1–5). */
+  valoracionesEmpleado?: number[];
 };
 
 /** Datos públicos y dinero de una cuenta. */
@@ -33,12 +40,26 @@ export type FichaRestaurante = {
   partida: string;
   /** Fase 4: parcela de la calle en la ciudad. */
   parcela?: number;
+  /** Fase 5: jugadores contratados. */
+  empleados?: Contrato[];
+  /** Valoraciones recibidas como empleador (1–5). */
+  valoracionesEmpleador?: number[];
 };
 
 export const MAX_SOCIOS = 4;
 
 /** Invitación a ser socio de un restaurante (dentro del juego). */
 export type Invitacion = { id: string; de: string; a: string; restauranteId: string; restaurante: string; creada: number };
+/** Oferta de trabajo: a un jugador concreto (`a`) o pública en el tablón (`a` null). */
+export type Oferta = { id: string; de: string; a: string | null; restauranteId: string; restaurante: string; rol: RolJugador; salario: number; creada: number };
+/** Valoración pendiente al terminar una relación de trabajo (GDD sección 8). */
+export type Valoracion = { id: string; de: string; tipo: 'empleado' | 'empleador'; objetivo: string; nombre: string; creada: number };
+/** Aviso de una sola vez (te han despedido, has cobrado…). */
+export type Noticia = { id: string; a: string; texto: string; creada: number };
+type Buzon = { invitaciones: Invitacion[]; ofertas: Oferta[]; valoraciones: Valoracion[]; noticias: Noticia[] };
+
+/** Perfil de empleo que ve quien contrata. */
+export type PerfilEmpleo = { nombre: string; conectado: boolean; valoracion: number | null; valoraciones: number; experiencia: Partial<Record<RolJugador, number>>; trabajaEn: string | null };
 export const MAX_RESTAURANTES_POR_CUENTA = 3;
 
 function clave(nombre: string): string {
@@ -49,6 +70,8 @@ export class Almacen {
   private readonly cuentas: Record<string, Cuenta>;
   private readonly sesiones: Record<string, { cuenta: string; creada: string }>;
   private readonly restaurantes = new Map<string, FichaRestaurante>();
+  /** Invitaciones, ofertas, valoraciones y noticias: en disco, sobreviven a un reinicio. */
+  private readonly buzon: Buzon;
 
   constructor(
     readonly dir: string,
@@ -58,6 +81,7 @@ export class Almacen {
     mkdirSync(join(dir, 'restaurantes'), { recursive: true });
     this.cuentas = this.leer('cuentas.json', {});
     this.sesiones = this.leer('sesiones.json', {});
+    this.buzon = { invitaciones: [], ofertas: [], valoraciones: [], noticias: [], ...this.leer<Partial<Buzon>>('buzon.json', {}) };
     for (const f of readdirSync(join(dir, 'restaurantes'))) {
       if (!f.endsWith('.json')) continue;
       const r = this.leer<FichaRestaurante | null>(join('restaurantes', f), null);
@@ -197,12 +221,10 @@ export class Almacen {
     return r;
   }
 
-  /** Entra como socio con el código de invitación. */
   // ---------------------------------------------------------------------------
-  // Presencia e invitaciones (en memoria: si el servidor se reinicia, se pierden)
+  // Presencia (en memoria: quién está jugando ahora) y buzón (en disco)
 
   private readonly vistos = new Map<string, number>();
-  private readonly invitaciones = new Map<string, Invitacion>();
 
   /** Marca que una cuenta está jugando ahora (el cliente pregunta cada pocos segundos). */
   visto(cuenta: string): void {
@@ -215,6 +237,49 @@ export class Almacen {
     return [...this.vistos.entries()].filter(([, t]) => t >= limite).map(([k]) => this.cuentas[k]?.nombre ?? k);
   }
 
+  private conectado(cuenta: string, segundos = 20): boolean {
+    return (this.vistos.get(clave(cuenta)) ?? 0) >= Date.now() - segundos * 1000;
+  }
+
+  private guardarBuzon(): void {
+    this.escribir('buzon.json', this.buzon);
+  }
+
+  /** Quita lo caducado del buzón. */
+  private limpiarBuzon(): void {
+    const ahora = Date.now();
+    const b = this.buzon;
+    const antes = b.invitaciones.length + b.ofertas.length + b.valoraciones.length + b.noticias.length;
+    b.invitaciones = b.invitaciones.filter((i) => i.creada > ahora - EMPLEO.horasInvitacion * 3_600_000);
+    b.ofertas = b.ofertas.filter((o) => o.creada > ahora - EMPLEO.horasOferta * 3_600_000 && this.restaurantes.has(o.restauranteId));
+    b.valoraciones = b.valoraciones.filter((v) => v.creada > ahora - EMPLEO.diasValoracion * 86_400_000);
+    b.noticias = b.noticias.filter((n) => n.creada > ahora - EMPLEO.diasValoracion * 86_400_000);
+    if (b.invitaciones.length + b.ofertas.length + b.valoraciones.length + b.noticias.length !== antes) this.guardarBuzon();
+  }
+
+  /** Deja un aviso de una sola vez a una cuenta. */
+  avisar(a: string, texto: string): void {
+    this.buzon.noticias.push({ id: randomUUID().slice(0, 8), a, texto, creada: Date.now() });
+    this.guardarBuzon();
+  }
+
+  /** Todo lo pendiente de una cuenta. Las noticias se entregan una sola vez. */
+  avisosDe(cuenta: string): { invitaciones: Invitacion[]; ofertas: Oferta[]; valoraciones: Valoracion[]; noticias: Noticia[] } {
+    this.limpiarBuzon();
+    const mia = (x: string | null) => x !== null && clave(x) === clave(cuenta);
+    const noticias = this.buzon.noticias.filter((n) => mia(n.a));
+    if (noticias.length) {
+      this.buzon.noticias = this.buzon.noticias.filter((n) => !mia(n.a));
+      this.guardarBuzon();
+    }
+    return {
+      invitaciones: this.buzon.invitaciones.filter((i) => mia(i.a)),
+      ofertas: this.buzon.ofertas.filter((o) => mia(o.a)),
+      valoraciones: this.buzon.valoraciones.filter((v) => mia(v.de)),
+      noticias,
+    };
+  }
+
   /** Un socio invita a otra cuenta a su restaurante. */
   invitar(de: string, restauranteId: string, a: string): Invitacion {
     const r = this.restaurantes.get(restauranteId);
@@ -223,29 +288,237 @@ export class Almacen {
     if (!destino) throw new ErrorJuego('Esa cuenta no existe');
     if (this.esSocio(r, destino.nombre)) throw new ErrorJuego(`${destino.nombre} ya es socio`);
     if (r.socios.length >= MAX_SOCIOS) throw new ErrorJuego(`Ese equipo ya tiene ${MAX_SOCIOS} socios`);
-    const previa = [...this.invitaciones.values()].find((i) => i.restauranteId === r.id && clave(i.a) === clave(destino.nombre));
+    this.limpiarBuzon();
+    const previa = this.buzon.invitaciones.find((i) => i.restauranteId === r.id && clave(i.a) === clave(destino.nombre));
     if (previa) return previa;
     const inv: Invitacion = { id: randomUUID().slice(0, 8), de, a: destino.nombre, restauranteId: r.id, restaurante: r.nombre, creada: Date.now() };
-    this.invitaciones.set(inv.id, inv);
+    this.buzon.invitaciones.push(inv);
+    this.guardarBuzon();
     return inv;
   }
 
-  /** Invitaciones pendientes de una cuenta (caducan a los 10 minutos). */
+  /** Invitaciones pendientes de una cuenta. */
   invitacionesDe(cuenta: string): Invitacion[] {
-    const limite = Date.now() - 10 * 60_000;
-    for (const [id, i] of this.invitaciones) if (i.creada < limite) this.invitaciones.delete(id);
-    return [...this.invitaciones.values()].filter((i) => clave(i.a) === clave(cuenta));
+    return this.avisosDe(cuenta).invitaciones;
   }
 
   /** Aceptar (se entra como socio) o rechazar una invitación. */
   responder(cuenta: string, id: string, aceptar: boolean): FichaRestaurante | null {
-    const inv = this.invitaciones.get(id);
+    const inv = this.buzon.invitaciones.find((i) => i.id === id);
     if (!inv || clave(inv.a) !== clave(cuenta)) throw new ErrorJuego('Esa invitación ya no existe');
-    this.invitaciones.delete(id);
+    this.buzon.invitaciones = this.buzon.invitaciones.filter((i) => i.id !== id);
+    this.guardarBuzon();
     if (!aceptar) return null;
     const r = this.restaurantes.get(inv.restauranteId);
     if (!r) throw new ErrorJuego('Ese restaurante ya no existe');
     return this.unirse(cuenta, r.codigo);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fase 5: empleo entre jugadores (GDD secciones 8 y 13)
+
+  private nombreDe(cuenta: string): string {
+    return this.cuentas[clave(cuenta)]?.nombre ?? cuenta;
+  }
+
+  /** Dónde trabaja una cuenta (un trabajo a la vez). */
+  trabajoDe(cuenta: string): { restaurante: FichaRestaurante; contrato: Contrato } | null {
+    for (const r of this.restaurantes.values()) {
+      const contrato = r.empleados?.find((c) => clave(c.cuenta) === clave(cuenta));
+      if (contrato) return { restaurante: r, contrato };
+    }
+    return null;
+  }
+
+  contratoEn(r: FichaRestaurante, cuenta: string): Contrato | null {
+    return r.empleados?.find((c) => clave(c.cuenta) === clave(cuenta)) ?? null;
+  }
+
+  /** Activar o quitar "busco trabajo". */
+  buscarTrabajo(cuenta: string, si: boolean): void {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c) throw new ErrorJuego('Cuenta desconocida');
+    c.buscaTrabajo = Boolean(si);
+    this.escribir('cuentas.json', this.cuentas);
+  }
+
+  perfilEmpleo(cuenta: string): PerfilEmpleo & { buscaTrabajo: boolean } {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c) throw new ErrorJuego('Cuenta desconocida');
+    return {
+      nombre: c.nombre,
+      conectado: this.conectado(c.nombre),
+      valoracion: media(c.valoracionesEmpleado),
+      valoraciones: c.valoracionesEmpleado?.length ?? 0,
+      experiencia: c.experiencia ?? {},
+      trabajaEn: this.trabajoDe(c.nombre)?.restaurante.nombre ?? null,
+      buscaTrabajo: Boolean(c.buscaTrabajo),
+    };
+  }
+
+  /** Jugadores en modo "busco trabajo" (primero los conectados), sin los socios de `excepto`. */
+  buscadores(excepto?: FichaRestaurante): PerfilEmpleo[] {
+    return Object.values(this.cuentas)
+      .filter((c) => c.buscaTrabajo && !(excepto && (this.esSocio(excepto, c.nombre) || this.contratoEn(excepto, c.nombre))))
+      .map((c) => this.perfilEmpleo(c.nombre))
+      .sort((a, b) => Number(b.conectado) - Number(a.conectado) || (b.valoracion ?? 0) - (a.valoracion ?? 0) || a.nombre.localeCompare(b.nombre))
+      .slice(0, 30);
+  }
+
+  /** Reputación como empleador de un restaurante. */
+  empleador(r: FichaRestaurante): { valoracion: number | null; valoraciones: number } {
+    return { valoracion: media(r.valoracionesEmpleador), valoraciones: r.valoracionesEmpleador?.length ?? 0 };
+  }
+
+  /** Un socio ofrece trabajo: a un jugador (`a`) o en el tablón (`a` vacío). */
+  ofrecer(de: string, restauranteId: string, rol: unknown, salario: unknown, a?: string | null): Oferta {
+    const r = this.restaurantes.get(restauranteId);
+    if (!r || !this.esSocio(r, de)) throw new ErrorJuego('No eres socio de ese restaurante');
+    if (JSON.parse(r.partida).quebrado) throw new ErrorJuego('Un restaurante en quiebra no puede contratar');
+    const motivo = motivoOferta(rol, salario);
+    if (motivo) throw new ErrorJuego(motivo);
+    if ((r.empleados?.length ?? 0) >= EMPLEO.maxEmpleadosPorRestaurante) {
+      throw new ErrorJuego(`Como mucho ${EMPLEO.maxEmpleadosPorRestaurante} empleados jugadores por restaurante`);
+    }
+    this.limpiarBuzon();
+    let destino: string | null = null;
+    if (a) {
+      const c = this.cuentas[clave(a)];
+      if (!c) throw new ErrorJuego('Esa cuenta no existe');
+      if (this.esSocio(r, c.nombre)) throw new ErrorJuego(`${c.nombre} es socio: los socios no cobran sueldo`);
+      const t = this.trabajoDe(c.nombre);
+      if (t) throw new ErrorJuego(`${c.nombre} ya trabaja en ${t.restaurante.nombre}`);
+      destino = c.nombre;
+      this.buzon.ofertas = this.buzon.ofertas.filter((o) => !(o.restauranteId === r.id && o.a && clave(o.a) === clave(c.nombre)));
+    } else if (this.buzon.ofertas.filter((o) => o.restauranteId === r.id && !o.a).length >= EMPLEO.maxOfertasPublicas) {
+      throw new ErrorJuego(`Como mucho ${EMPLEO.maxOfertasPublicas} anuncios en el tablón por restaurante`);
+    }
+    const oferta: Oferta = { id: randomUUID().slice(0, 8), de, a: destino, restauranteId: r.id, restaurante: r.nombre, rol: rol as RolJugador, salario: Number(salario), creada: Date.now() };
+    this.buzon.ofertas.push(oferta);
+    this.guardarBuzon();
+    return oferta;
+  }
+
+  /** Anuncios del tablón (con la reputación de cada empleador). */
+  ofertasPublicas(): (Oferta & { valoracion: number | null; valoraciones: number; parcela: number | null })[] {
+    this.limpiarBuzon();
+    return this.buzon.ofertas
+      .filter((o) => !o.a)
+      .map((o) => {
+        const r = this.restaurantes.get(o.restauranteId)!;
+        return { ...o, ...this.empleador(r), parcela: r.parcela ?? null };
+      })
+      .sort((a, b) => b.salario - a.salario || b.creada - a.creada);
+  }
+
+  /** Ofertas que ha hecho un restaurante (las del tablón y las enviadas). */
+  ofertasDe(restauranteId: string): Oferta[] {
+    this.limpiarBuzon();
+    return this.buzon.ofertas.filter((o) => o.restauranteId === restauranteId);
+  }
+
+  /** Sin ofertas de un restaurante (al quebrar). */
+  retirarOfertasDe(restauranteId: string): void {
+    this.buzon.ofertas = this.buzon.ofertas.filter((o) => o.restauranteId !== restauranteId);
+    this.guardarBuzon();
+  }
+
+  retirarOferta(cuenta: string, id: string): void {
+    const o = this.buzon.ofertas.find((x) => x.id === id);
+    const r = o && this.restaurantes.get(o.restauranteId);
+    if (!o || !r || !this.esSocio(r, cuenta)) throw new ErrorJuego('Esa oferta ya no existe');
+    this.buzon.ofertas = this.buzon.ofertas.filter((x) => x.id !== id);
+    this.guardarBuzon();
+  }
+
+  /** Aceptar (se firma el contrato) o rechazar una oferta. Las del tablón las acepta el primero que llega. */
+  responderOferta(cuenta: string, id: string, aceptar: boolean): FichaRestaurante | null {
+    this.limpiarBuzon();
+    const o = this.buzon.ofertas.find((x) => x.id === id);
+    if (!o || (o.a && clave(o.a) !== clave(cuenta))) throw new ErrorJuego('Esa oferta ya no existe');
+    if (!aceptar) {
+      if (!o.a) return null;
+      this.buzon.ofertas = this.buzon.ofertas.filter((x) => x.id !== id);
+      this.guardarBuzon();
+      this.avisar(o.de, `${this.nombreDe(cuenta)} ha rechazado tu oferta de ${NOMBRE_ROL[o.rol].toLowerCase()}`);
+      return null;
+    }
+    const r = this.restaurantes.get(o.restauranteId);
+    if (!r) throw new ErrorJuego('Ese restaurante ya no existe');
+    if (this.esSocio(r, cuenta)) throw new ErrorJuego('Eres socio de ese restaurante: allí no se cobra sueldo');
+    const t = this.trabajoDe(cuenta);
+    if (t) throw new ErrorJuego(`Ya trabajas en ${t.restaurante.nombre}: renuncia antes`);
+    if ((r.empleados?.length ?? 0) >= EMPLEO.maxEmpleadosPorRestaurante) throw new ErrorJuego('Esa plantilla ya está completa');
+    if (JSON.parse(r.partida).quebrado) throw new ErrorJuego('Ese restaurante está en quiebra');
+    const nombre = this.nombreDe(cuenta);
+    r.empleados = [...(r.empleados ?? []), { cuenta: nombre, nombre, rol: o.rol, salario: o.salario, desde: new Date().toISOString(), dias: 0 }];
+    this.guardar(r);
+    this.buzon.ofertas = this.buzon.ofertas.filter((x) => x.id !== id && !(x.a && clave(x.a) === clave(cuenta)));
+    const c = this.cuentas[clave(cuenta)];
+    if (c) {
+      c.buscaTrabajo = false;
+      this.escribir('cuentas.json', this.cuentas);
+    }
+    this.guardarBuzon();
+    for (const s of r.socios) this.avisar(s, `${nombre} trabaja ahora en ${r.nombre} de ${NOMBRE_ROL[o.rol].toLowerCase()} (${o.salario} €/día)`);
+    return r;
+  }
+
+  /** Termina un contrato (despido, renuncia o quiebra) y deja pendientes las valoraciones. */
+  terminarContrato(restauranteId: string, cuenta: string, motivo: 'despido' | 'renuncia' | 'quiebra', quien?: string): Contrato {
+    const r = this.restaurantes.get(restauranteId);
+    const contrato = r && this.contratoEn(r, cuenta);
+    if (!r || !contrato) throw new ErrorJuego('Ese jugador no trabaja ahí');
+    r.empleados = (r.empleados ?? []).filter((c) => c !== contrato);
+    this.guardar(r);
+    const ahora = Date.now();
+    const valorador = quien ?? r.dueno;
+    this.buzon.valoraciones.push(
+      { id: randomUUID().slice(0, 8), de: contrato.cuenta, tipo: 'empleador', objetivo: r.id, nombre: r.nombre, creada: ahora },
+      { id: randomUUID().slice(0, 8), de: valorador, tipo: 'empleado', objetivo: contrato.cuenta, nombre: contrato.nombre, creada: ahora },
+    );
+    this.guardarBuzon();
+    if (motivo === 'despido') this.avisar(contrato.cuenta, `Te han despedido de ${r.nombre}`);
+    else if (motivo === 'quiebra') this.avisar(contrato.cuenta, `${r.nombre} ha quebrado: te has quedado sin trabajo`);
+    else for (const s of r.socios) this.avisar(s, `${contrato.nombre} ha dejado su trabajo en ${r.nombre}`);
+    return contrato;
+  }
+
+  /** Se ha pagado un día de trabajo: cuenta como experiencia y como día del contrato. */
+  diaTrabajado(cuenta: string, rol: RolJugador, restauranteId?: string): void {
+    const c = this.cuentas[clave(cuenta)];
+    if (c) {
+      c.experiencia = { ...c.experiencia, [rol]: (c.experiencia?.[rol] ?? 0) + 1 };
+      this.escribir('cuentas.json', this.cuentas);
+    }
+    const r = restauranteId ? this.restaurantes.get(restauranteId) : undefined;
+    const contrato = r && this.contratoEn(r, cuenta);
+    if (r && contrato) {
+      contrato.dias += 1;
+      this.guardar(r);
+    }
+  }
+
+  /** Dejar una valoración pendiente (1–5 estrellas). */
+  valorar(cuenta: string, id: string, estrellas: unknown): void {
+    const v = this.buzon.valoraciones.find((x) => x.id === id && clave(x.de) === clave(cuenta));
+    if (!v) throw new ErrorJuego('Esa valoración ya no está pendiente');
+    if (!estrellasValidas(estrellas)) throw new ErrorJuego('Elige de 1 a 5 estrellas');
+    this.buzon.valoraciones = this.buzon.valoraciones.filter((x) => x !== v);
+    this.guardarBuzon();
+    if (v.tipo === 'empleador') {
+      const r = this.restaurantes.get(v.objetivo);
+      if (r) {
+        r.valoracionesEmpleador = [...(r.valoracionesEmpleador ?? []), estrellas].slice(-50);
+        this.guardar(r);
+      }
+    } else {
+      const c = this.cuentas[clave(v.objetivo)];
+      if (c) {
+        c.valoracionesEmpleado = [...(c.valoracionesEmpleado ?? []), estrellas].slice(-50);
+        this.escribir('cuentas.json', this.cuentas);
+      }
+    }
   }
 
   unirse(cuenta: string, codigo: string): FichaRestaurante {
@@ -254,6 +527,8 @@ export class Almacen {
     if (this.esSocio(r, cuenta)) return r;
     if (r.socios.length >= MAX_SOCIOS) throw new ErrorJuego(`Ese equipo ya tiene ${MAX_SOCIOS} socios`);
     r.socios.push(cuenta);
+    // Quien pasa a socio deja de ser empleado ahí (sin valoraciones: no es un despido).
+    r.empleados = (r.empleados ?? []).filter((c) => clave(c.cuenta) !== clave(cuenta));
     this.guardar(r);
     return r;
   }

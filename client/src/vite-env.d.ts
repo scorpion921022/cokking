@@ -47,6 +47,7 @@ interface ThreeGameDiagnostics {
     personal: { id: string; rol: string; x: number; z: number; texto: string; mano: string | null }[];
     mesas: number;
     editando: boolean;
+    trabajo: { restaurante: string; rol: string; salario: number } | null;
     ciudad: {
       yo: string;
       cartera: number | null;

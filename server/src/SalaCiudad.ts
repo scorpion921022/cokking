@@ -112,7 +112,8 @@ export class SalaCiudad extends Room {
     const salas = await matchMaker.query({ name: 'restaurante' });
     this.parcelas = SalaCiudad.almacen.todos().map((f) => {
       const viva = salas.find((s) => s.metadata?.restauranteId === f.id);
-      return resumenPublico(f, viva?.metadata?.estado as string | undefined);
+      const seBusca = SalaCiudad.almacen.ofertasDe(f.id).filter((o) => !o.a).map((o) => o.rol);
+      return resumenPublico(f, viva?.metadata?.estado as string | undefined, seBusca);
     });
     const json = JSON.stringify(this.parcelas);
     if (avisar && json !== this.ultimasParcelas) this.broadcast('p', this.parcelas);

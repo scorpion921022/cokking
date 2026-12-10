@@ -197,3 +197,75 @@ describe('Servidor – invitar a un socio desde el juego', () => {
     expect((await post('/api/invitar', { restauranteId: id, a: 'Omar' }, ines)).datos.error).toBe('Omar ya es socio');
   });
 });
+
+describe('Servidor – economía entre jugadores (fase 5)', () => {
+  it('tablón, oferta directa, contrato, entrar a trabajar sin gestionar, despido y valoraciones', async () => {
+    const dueno = (await post('/api/registro', { nombre: 'Rosa', contrasena: 'secreta' })).datos.token as string;
+    const pepe = (await post('/api/registro', { nombre: 'Pepe', contrasena: 'secreta' })).datos.token as string;
+    const lola = (await post('/api/registro', { nombre: 'Lola', contrasena: 'secreta' })).datos.token as string;
+    const { id } = (await post('/api/restaurantes', { nombre: 'El Fogón' }, dueno)).datos as { id: string };
+
+    // Pepe se pone a buscar trabajo: Rosa lo ve como candidato.
+    await post('/api/empleo/buscar', { si: true }, pepe);
+    const panel = await get(`/api/restaurantes/${id}/empleo`, dueno);
+    expect((panel.candidatos as { nombre: string }[]).map((c) => c.nombre)).toContain('Pepe');
+    // Antiabuso: salario mínimo; solo socios ofrecen.
+    expect((await post(`/api/restaurantes/${id}/ofertas`, { rol: 'cocinero', salario: 5, a: 'Pepe' }, dueno)).datos.error).toMatch(/mínimo/);
+    expect((await post(`/api/restaurantes/${id}/ofertas`, { rol: 'cocinero', salario: 40, a: 'Pepe' }, pepe)).datos.error).toBe('No eres socio de ese restaurante');
+    expect((await post(`/api/restaurantes/${id}/ofertas`, { rol: 'cocinero', salario: 40, a: 'Pepe' }, dueno)).datos.ok).toBe(true);
+    // Y un anuncio en el tablón (lo ve cualquiera).
+    expect((await post(`/api/restaurantes/${id}/ofertas`, { rol: 'camarero', salario: 30 }, dueno)).datos.ok).toBe(true);
+    const empleoLola = await get('/api/empleo', lola);
+    expect(empleoLola.tablon).toEqual([expect.objectContaining({ restaurante: 'El Fogón', rol: 'camarero', salario: 30 })]);
+
+    // Pepe acepta su oferta.
+    const ofertas = (await get('/api/avisos', pepe)).ofertas as { id: string; rol: string }[];
+    expect(ofertas).toEqual([expect.objectContaining({ rol: 'cocinero', salario: 40, restaurante: 'El Fogón' })]);
+    expect((await post(`/api/ofertas/${ofertas[0].id}`, { aceptar: true }, pepe)).datos).toMatchObject({ id, nombre: 'El Fogón' });
+    expect(almacen.restaurante(id)!.empleados).toEqual([expect.objectContaining({ cuenta: 'Pepe', rol: 'cocinero', salario: 40 })]);
+    expect((await get('/api/empleo', pepe)).trabajo).toMatchObject({ restauranteId: id, rol: 'cocinero' });
+    expect((await get('/api/avisos', dueno)).noticias).toEqual([expect.objectContaining({ texto: expect.stringContaining('Pepe trabaja ahora') })]);
+    // Un trabajo a la vez; Lola coge el anuncio del tablón.
+    const anuncio = (empleoLola.tablon as { id: string }[])[0];
+    expect((await post(`/api/ofertas/${anuncio.id}`, { aceptar: true }, pepe)).datos.error).toMatch(/Ya trabajas/);
+    expect((await post(`/api/ofertas/${anuncio.id}`, { aceptar: true }, lola)).datos.id).toBe(id);
+    expect((await get('/api/empleo', lola)).tablon).toEqual([]);
+
+    // Pepe entra como contratado: cocina pero no gestiona. Sin contrato no se entra así.
+    await expect(new Client(URL).joinOrCreate('restaurante', { restauranteId: id, token: dueno, rol: 'contratado' })).rejects.toThrow();
+    const salaRosa = await new Client(URL).joinOrCreate('restaurante', { restauranteId: id, token: dueno });
+    await esperar(salaRosa, 'bienvenida');
+    const salaPepe = await new Client(URL).joinOrCreate('restaurante', { restauranteId: id, token: pepe, rol: 'contratado' });
+    expect((await esperar<{ rol: string }>(salaPepe, 'bienvenida')).rol).toBe('contratado');
+    const r = esperar<{ ok: boolean; motivo: string }>(salaPepe, 'gestion');
+    salaPepe.send('i', { t: 'gestion', accion: 'comprar', valor: 'papa' });
+    expect((await r).motivo).toMatch(/socios/);
+    const dentro = (await get(`/api/restaurantes/${id}/empleo`, dueno)).empleados as { cuenta: string; dentro: boolean }[];
+    expect(dentro.find((e) => e.cuenta === 'Pepe')!.dentro).toBe(true);
+
+    // Despido: Pepe sale de la sala con el motivo; ambos tienen una valoración pendiente.
+    const fuera = new Promise<number>((ok) => salaPepe.onLeave((code) => ok(code)));
+    expect((await post(`/api/restaurantes/${id}/despedir`, { cuenta: 'Pepe' }, dueno)).datos.ok).toBe(true);
+    expect(await fuera).toBe(4002);
+    expect(almacen.restaurante(id)!.empleados!.map((c) => c.cuenta)).toEqual(['Lola']);
+    const avisosPepe = await get('/api/avisos', pepe);
+    expect(avisosPepe.noticias).toEqual([expect.objectContaining({ texto: 'Te han despedido de El Fogón' })]);
+    const valPepe = (avisosPepe.valoraciones as { id: string; tipo: string }[])[0];
+    expect(valPepe.tipo).toBe('empleador');
+    expect((await post(`/api/valoraciones/${valPepe.id}`, { estrellas: 9 }, pepe)).datos.error).toMatch(/1 a 5/);
+    expect((await post(`/api/valoraciones/${valPepe.id}`, { estrellas: 2 }, pepe)).datos.ok).toBe(true);
+    const valRosa = ((await get('/api/avisos', dueno)).valoraciones as { id: string; nombre: string }[]).find((v) => v.nombre === 'Pepe')!;
+    await post(`/api/valoraciones/${valRosa.id}`, { estrellas: 4 }, dueno);
+    expect(almacen.empleador(almacen.restaurante(id)!).valoracion).toBe(2);
+    expect(almacen.perfilEmpleo('Pepe').valoracion).toBe(4);
+
+    // Lola renuncia; las ofertas y contratos sobreviven a un reinicio (están en disco).
+    expect((await post('/api/empleo/renunciar', {}, lola)).datos.ok).toBe(true);
+    expect((await get('/api/empleo', lola)).trabajo).toBeNull();
+    await post(`/api/restaurantes/${id}/ofertas`, { rol: 'ayudante', salario: 22 }, dueno);
+    const { Almacen: ClaseAlmacen } = await import('../src/Almacen');
+    const otro = new ClaseAlmacen(almacen.dir);
+    expect(otro.ofertasPublicas()).toEqual([expect.objectContaining({ rol: 'ayudante', salario: 22 })]);
+    await salaRosa.leave();
+  });
+});

@@ -15,7 +15,7 @@ async function sampleCanvas(page: import('@playwright/test').Page): Promise<Canv
     return { ok: false, reason: 'canvas-too-small' };
   }
 
-  const buffer = await canvas.screenshot();
+  const buffer = await canvas.screenshot({ timeout: 30_000 });
   const png = PNG.sync.read(buffer);
   let min = 255;
   let max = 0;
@@ -43,6 +43,9 @@ async function sampleCanvas(page: import('@playwright/test').Page): Promise<Canv
     colorBuckets: buckets.size,
   };
 }
+
+// Sin GPU el primer fotograma de la captura puede tardar: margen amplio.
+test.setTimeout(90_000);
 
 test('renders a nonblank interactive game canvas', async ({ page }, testInfo) => {
   const consoleErrors: string[] = [];
@@ -87,7 +90,7 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
     .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position.z ?? 0))
     .toBeLessThan(before - 0.3);
 
-  const screenshot = await page.screenshot({ fullPage: true });
+  const screenshot = await page.screenshot({ fullPage: true, timeout: 30_000 });
   await testInfo.attach(`${testInfo.project.name}-game`, {
     body: screenshot,
     contentType: 'image/png',

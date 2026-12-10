@@ -13,9 +13,13 @@ export type Parcela = {
   estado: 'abierto' | 'preparando' | 'cerrando' | 'cerrado' | 'quiebra';
   decoracion: number;
   ampliado: boolean;
+  /** Fase 5: puestos anunciados en el tablón ("Se busca cocinero"). */
+  seBusca: string[];
+  /** Jugadores contratados. */
+  empleados: string[];
 };
 
-const cache = new Map<string, { partida: string; datos: Omit<Parcela, 'estado'> & { quebrado: boolean } }>();
+const cache = new Map<string, { partida: string; datos: Omit<Parcela, 'estado' | 'seBusca' | 'empleados'> & { quebrado: boolean } }>();
 
 function datos(f: FichaRestaurante) {
   const previo = cache.get(f.id);
@@ -36,20 +40,21 @@ function datos(f: FichaRestaurante) {
   return d;
 }
 
-export function resumenPublico(f: FichaRestaurante, estadoSala?: string): Parcela {
+export function resumenPublico(f: FichaRestaurante, estadoSala?: string, seBusca: string[] = []): Parcela {
   const { quebrado, ...d } = datos(f);
   const estado = quebrado ? 'quiebra' : ((estadoSala as Parcela['estado'] | undefined) ?? 'cerrado');
-  return { ...d, socios: [...f.socios], estado };
+  return { ...d, socios: [...f.socios], estado, seBusca: [...new Set(seBusca)], empleados: (f.empleados ?? []).map((c) => c.nombre) };
 }
 
 /** Ficha pública: cartel, carta con precios y reseñas (GDD sección 6: las reseñas son públicas). */
-export function fichaPublica(f: FichaRestaurante, estadoSala?: string) {
+export function fichaPublica(f: FichaRestaurante, estadoSala?: string, extra: { seBusca?: string[]; empleador?: { valoracion: number | null; valoraciones: number } } = {}) {
   const p = cargarPartida(f.partida);
   const comidas = p.estado.menu
     .map((m) => p.balance.recetas.find((r) => r.id === m.recetaId))
     .filter((r): r is NonNullable<typeof r> => Boolean(r));
   return {
-    ...resumenPublico(f, estadoSala),
+    ...resumenPublico(f, estadoSala, extra.seBusca),
+    empleador: extra.empleador ?? { valoracion: null, valoraciones: 0 },
     carta: comidas.map((r) => ({ id: r.id, nombre: r.nombre, precio: p.precioMenu(r.id), bebida: Boolean((r as { bebida?: string }).bebida) })),
     resenas: p.estado.resenas.slice(-12).reverse(),
     margenCartera: CIUDAD.visita.margenCartera,

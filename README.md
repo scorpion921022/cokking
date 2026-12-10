@@ -2,7 +2,25 @@
 
 Juego web de restaurante multijugador: cocina en tiempo real, gestión del local y una ciudad compartida con otros jugadores. El diseño completo está en [`docs/GDD-Fogones-Online.pdf`](docs/GDD-Fogones-Online.pdf).
 
-## Estado: Ciudad viva (fase 4 ampliada)
+## Estado: Fase 5 – Economía entre jugadores
+
+![Tablón de empleo en la plaza](docs/capturas/fase5-plaza.png)
+
+Ahora los jugadores se contratan entre ellos:
+
+- **Tablón de empleo** en la plaza (o el botón **💼 Empleo**): pulsa *Busco trabajo*, recibe ofertas o coge un anuncio.
+- **Contratar jugadores** desde la pestaña **Jugadores** del panel de gestión: ofrecer un puesto con sueldo o publicar un anuncio en el tablón. Con salario mínimo por puesto.
+- El empleado **entra por la puerta a trabajar**: cocina y sirve, pero no toca la caja. **Cobra al cerrar el día** si estuvo al menos el 40 % del servicio; el dinero va a su cartera y sirve para **reabrir** un restaurante quebrado.
+- **Despedir** paga el día en curso. Al terminar un contrato, empleado y empleador **se valoran** de 1 a 5 estrellas.
+- Invitaciones, ofertas y valoraciones se guardan en disco: sobreviven a un reinicio del servidor.
+
+Diseño y detalles: [`docs/fase-5-diseno.md`](docs/fase-5-diseno.md).
+
+| Contratar desde el panel | Trabajando en otro restaurante | Valorar al terminar |
+|---|---|---|
+| ![Jugadores](docs/capturas/fase5-jugadores.png) | ![Trabajando](docs/capturas/fase5-trabajando.png) | ![Valorar](docs/capturas/fase5-valorar.png) |
+
+### Ciudad viva (sigue igual)
 
 ![Saliendo del restaurante a la calle](docs/capturas/ciudad-viva-calle.png)
 

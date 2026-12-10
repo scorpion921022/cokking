@@ -64,6 +64,7 @@
               <button type="button" data-accion="pestana" data-valor="menu">Menú</button>
               <button type="button" data-accion="pestana" data-valor="licencias">Licencias</button>
               <button type="button" data-accion="pestana" data-valor="personal">Personal</button>
+              <button type="button" data-accion="pestana" data-valor="jugadores" hidden>Jugadores</button>
               <button type="button" data-accion="pestana" data-valor="local">Local</button>
             </nav>
             <span id="panel-caja">Caja: 0 €</span>
@@ -126,6 +127,16 @@
         </div>
       </section>
       <div id="invitaciones" class="invitaciones" aria-live="polite"></div>
+      <!-- Fase 5: tablón de empleo -->
+      <section id="pantalla-empleo" class="pantalla" hidden>
+        <div class="tarjeta equipo empleo">
+          <p class="sobretitulo">Empleo entre jugadores</p>
+          <h2 id="empleo-titulo">Tablón de empleo</h2>
+          <div id="empleo-cuerpo"></div>
+          <p id="empleo-error" class="equipo-error" role="alert" hidden></p>
+          <button id="empleo-cerrar" type="button" class="boton-texto">Cerrar <kbd>Esc</kbd></button>
+        </div>
+      </section>
       <div id="aviso-red" class="aviso-red" hidden>Se ha cortado la conexión. Reconectando…</div>
 
       <!-- Fase 4: la ciudad -->
@@ -136,6 +147,7 @@
           <small id="ciudad-inspirado" hidden>✨ Inspirado</small>
         </div>
         <button id="ciudad-mapa" type="button" class="boton-gestion">Mapa <kbd>M</kbd></button>
+        <button id="ciudad-empleo" type="button" class="boton-gestion boton-empleo">💼 Empleo</button>
         <button id="ciudad-local" type="button" class="placa ciudad-local" title="Ir a la puerta de tu restaurante" hidden></button>
         <button id="ciudad-salir" type="button" class="boton-gestion secundario">Salir</button>
       </section>

@@ -3,6 +3,7 @@ import type { Partida, ResumenDia } from './Partida';
 import type { Actor, Estadisticas, Restaurant } from './Restaurant';
 import type { Cliente, EventoJuego, Mesa, Objeto, Resena } from './types';
 import { sueldoTurno, type Trabajo } from './Ciudad';
+import { NOMBRE_ROL, sueldosDelDia, type Contrato, type PagoSueldo } from './Empleo';
 
 /**
  * Sala de un restaurante en equipo (GDD sección 15): el servidor autoritativo
@@ -29,7 +30,11 @@ export type JugadorSala = {
   ritmo: number;
   /** Ha salido a la calle: sigue siendo socio y la sala sigue viva, pero no está en el local. */
   fuera: boolean;
+  /** Fase 5: socio (gestiona) o jugador contratado (cocina y sirve, pero no toca la caja). */
+  rol: RolSala;
 };
+
+export type RolSala = 'socio' | 'contratado';
 
 /** Reseña que un cliente jugador tiene que dejar al terminar. */
 export type ResenaPendiente = { estrellas: number; motivo: string; evidencias: string[]; minimo: number };
@@ -55,6 +60,10 @@ export type OpcionesSala = {
   alPagar?: (cuenta: string, importe: number, concepto: string) => void;
   /** Un cliente jugador terminó de comer: queda inspirado. */
   alInspirar?: (cuenta: string) => void;
+  /** Fase 5: contratos vigentes de jugadores empleados en este restaurante. */
+  contratos?: () => Contrato[];
+  /** Fase 5: se paga (de la caja) el sueldo de un empleado jugador. */
+  alSueldo?: (pago: PagoSueldo) => void;
 };
 
 export type Intencion =
@@ -72,14 +81,14 @@ export type FaseSala = 'jugando' | 'resumen' | 'quiebra';
 
 /** Estado que ve un cliente, por secciones: solo se envían las que cambian. */
 export type Instantanea = {
-  sala?: { fase: FaseSala; resumen: ResumenDia | null; stats: Estadisticas | null; pago: { sueldo: number; atendidos: number } | null; trabajo: string | null };
+  sala?: { fase: FaseSala; resumen: ResumenDia | null; stats: Estadisticas | null; pago: { sueldo: number; atendidos: number } | null; trabajo: string | null; sueldos: PagoSueldo[] | null };
   partida?: Partida['estado'];
   jornada?: { fase: Restaurant['fase']; tiempo: number; tiempoFase: number; stats: Estadisticas; resenas: Resena[] };
   estaciones?: Restaurant['estaciones'];
   mesas?: Mesa[];
   clientes?: (Omit<Cliente, 'tipo'> & { tipo: string })[];
   bots?: { empleado: Restaurant['plantilla']['bots'][number]['empleado']; x: number; z: number; rumbo: number; mano: Objeto | null; andando: boolean; trabajando: boolean; texto: string }[];
-  jugadores?: { id: string; cuenta: string; nombre: string; color: number; x: number; z: number; rumbo: number; andando: boolean; trabajando: boolean; mano: Objeto | null; conectado: boolean; inspirado: boolean; fuera: boolean }[];
+  jugadores?: { id: string; cuenta: string; nombre: string; color: number; x: number; z: number; rumbo: number; andando: boolean; trabajando: boolean; mano: Objeto | null; conectado: boolean; inspirado: boolean; fuera: boolean; rol: RolSala }[];
   visitantes?: { id: string; nombre: string; clienteId: number; pedido: string[]; pendiente: ResenaPendiente | null; terminado: boolean; pagado: number }[];
 };
 
@@ -99,6 +108,12 @@ export class Sala {
   /** Sueldo del último turno (restaurante de bots). */
   pago: { sueldo: number; atendidos: number } | null = null;
   readonly visitantes = new Map<string, Visitante>();
+  /** Fase 5: segundos que cada empleado jugador (cuenta en minúsculas) ha estado dentro durante el servicio de hoy. */
+  readonly presencia = new Map<string, number>();
+  /** Segundos de servicio de hoy. */
+  servicioHoy = 0;
+  /** Sueldos pagados a empleados jugadores en el último cierre. */
+  sueldos: PagoSueldo[] | null = null;
   private ultimas = new Map<SeccionInstantanea, string>();
   private eventos: EventoJuego[] = [];
 
@@ -124,7 +139,7 @@ export class Sala {
   // Jugadores
 
   /** Entra un socio. Si ya estaba (reconexión con otra sesión), recupera su chef. */
-  entrar(id: string, cuenta: string, nombre: string, ritmo = 1): JugadorSala {
+  entrar(id: string, cuenta: string, nombre: string, ritmo = 1, rol: RolSala = 'socio'): JugadorSala {
     const previo = [...this.jugadores.values()].find((j) => j.cuenta === cuenta);
     if (previo) {
       this.jugadores.delete(previo.id);
@@ -133,6 +148,7 @@ export class Sala {
       previo.conectado = true;
       previo.ritmo = Math.max(previo.ritmo, ritmo);
       previo.fuera = false;
+      previo.rol = rol;
       this.jugadores.set(id, previo);
       return previo;
     }
@@ -155,6 +171,7 @@ export class Sala {
       conectado: true,
       ritmo,
       fuera: false,
+      rol,
     };
     this.jugadores.set(id, j);
     if (this.partida.jornada) this.prepararJornada(this.jornada);
@@ -280,6 +297,7 @@ export class Sala {
         this.resumen = null;
         this.statsCierre = null;
         this.pago = null;
+        this.sueldos = null;
         for (const o of this.jugadores.values()) o.actor.mano = null;
         this.prepararJornada(this.partida.empezarDia());
       }
@@ -333,6 +351,7 @@ export class Sala {
         return null;
       case 'gestion':
         if (this.opciones.trabajo) return { ok: false, motivo: 'Eres empleado: la gestión es cosa de la casa' };
+        if (j.rol === 'contratado') return { ok: false, motivo: 'Eres empleado: la caja, las compras y los precios son cosa de los socios' };
         if (!esAccionGestion(m.accion)) return { ok: false, motivo: 'Acción desconocida' };
         return aplicarGestion(this.partida, m.accion, String(m.valor ?? ''));
     }
@@ -361,6 +380,7 @@ export class Sala {
         j.trabajando = false;
         if (j.usando && j.conectado && !j.fuera) j.trabajando = r.como(j.actor, () => r.usar(j.usando!, dt * j.ritmo));
       }
+      this.contarPresencia(r, dt);
       r.update(dt);
       const nuevos = r.sacarEventos();
       this.seguirVisitantes(nuevos);
@@ -370,6 +390,58 @@ export class Sala {
     const salida = this.eventos;
     this.eventos = [];
     return salida;
+  }
+
+  /** Fase 5: tiempo de servicio y quién de los contratados está dentro. */
+  private contarPresencia(r: Restaurant, dt: number): void {
+    if (r.fase !== 'servicio' && r.fase !== 'ultimos') return;
+    this.servicioHoy += dt;
+    for (const j of this.jugadores.values()) {
+      if (j.rol !== 'contratado' || !j.conectado || j.fuera) continue;
+      const k = j.cuenta.toLowerCase();
+      this.presencia.set(k, (this.presencia.get(k) ?? 0) + dt);
+    }
+  }
+
+  /**
+   * Despedir a un empleado jugador a mitad de día: se le paga el día en curso
+   * si ya ha trabajado algo hoy (GDD sección 8). Devuelve lo pagado.
+   */
+  despedirJugador(contrato: Contrato): number {
+    const k = contrato.cuenta.toLowerCase();
+    const trabajo = this.presencia.get(k) ?? 0;
+    this.presencia.delete(k);
+    this.sacarJugador(contrato.cuenta);
+    if (trabajo <= 0 || this.partida.estado.quebrado) return 0;
+    this.partida.pagarSueldoJugador(contrato.salario);
+    const pago: PagoSueldo = { cuenta: contrato.cuenta, nombre: contrato.nombre, rol: contrato.rol, importe: contrato.salario, presente: true, presencia: 1 };
+    this.opciones.alSueldo?.(pago);
+    return contrato.salario;
+  }
+
+  /** Quita de la sala a una cuenta (despedido o renuncia): lo que llevaba se pierde. */
+  sacarJugador(cuenta: string): string | null {
+    const j = [...this.jugadores.values()].find((x) => x.cuenta.toLowerCase() === cuenta.toLowerCase());
+    if (!j) return null;
+    this.salir(j.id);
+    return j.id;
+  }
+
+  /** Paga a los empleados jugadores que vinieron (antes del cierre: cuenta en los gastos del día). */
+  private pagarSueldos(): void {
+    const contratos = this.opciones.contratos?.() ?? [];
+    if (!contratos.length) {
+      this.sueldos = null;
+    } else {
+      this.sueldos = sueldosDelDia(contratos, this.presencia, this.servicioHoy);
+      for (const p of this.sueldos) {
+        if (!p.presente) continue;
+        this.partida.pagarSueldoJugador(p.importe);
+        this.opciones.alSueldo?.(p);
+      }
+    }
+    this.presencia.clear();
+    this.servicioHoy = 0;
   }
 
   private cerrarDia(): void {
@@ -383,8 +455,16 @@ export class Sala {
       this.pago = { sueldo, atendidos: this.statsCierre.atendidos };
       for (const j of this.jugadores.values()) this.opciones.alPagar?.(j.cuenta, sueldo, `Turno en ${t.nombre}`);
     }
+    if (!t) this.pagarSueldos();
     // Lo que llevan los socios en las manos cuenta como sobrante (lo recoge sobrantes()).
     this.resumen = this.partida.cerrarDia();
+    for (const p of this.sueldos ?? []) {
+      this.resumen.avisos.push(
+        p.presente
+          ? `${p.nombre} cobró ${p.importe} € (${NOMBRE_ROL[p.rol].toLowerCase()})`
+          : `${p.nombre} no vino a trabajar (${Math.round(p.presencia * 100)} % del servicio): hoy no cobra`,
+      );
+    }
     for (const j of this.jugadores.values()) {
       j.actor.mano = null;
       j.usando = null;
@@ -412,7 +492,7 @@ export class Sala {
       resenas: p.estado.resenas.slice(-p.balance.partida.resenasParaReputacion),
     };
     return {
-      sala: { fase: this.fase, resumen: this.resumen, stats: this.statsCierre, pago: this.pago, trabajo: this.opciones.trabajo?.id ?? null },
+      sala: { fase: this.fase, resumen: this.resumen, stats: this.statsCierre, pago: this.pago, trabajo: this.opciones.trabajo?.id ?? null, sueldos: this.sueldos },
       partida: estado,
       jornada: r
         ? { fase: r.fase, tiempo: r.tiempo, tiempoFase: r.tiempoFase, stats: r.stats, resenas: r.resenas }
@@ -437,6 +517,7 @@ export class Sala {
         conectado: j.conectado,
         inspirado: j.ritmo > 1,
         fuera: j.fuera,
+        rol: j.rol,
       })),
       visitantes: [...this.visitantes.values()].map((v) => ({
         id: v.id,

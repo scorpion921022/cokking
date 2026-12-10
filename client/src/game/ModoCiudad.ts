@@ -10,6 +10,7 @@ import type { AudioSystem } from '../systems/AudioSystem';
 import type { CameraRig } from '../systems/CameraRig';
 import { estrellas } from '../ui/Hud';
 import { escapar } from '../ui/Vestibulo';
+import { nombreRol } from '../ui/PanelEmpleo';
 import type { WorldOverlay } from '../ui/WorldOverlay';
 
 export type ServiciosCiudad = {
@@ -32,6 +33,10 @@ export type ServiciosCiudad = {
   misRestaurantes: () => void;
   /** Restaurante tuyo que sigue abierto mientras paseas (su puerta te devuelve dentro sin más). */
   miLocal: () => string | null;
+  /** Fase 5: restaurante de otro jugador donde trabajas (su puerta te lleva a trabajar). */
+  miTrabajo: () => string | null;
+  /** Abrir el tablón de empleo. */
+  empleo: () => void;
 };
 
 type Otro = { datos: Paseante; x: number; z: number; dicho: { texto: string; hasta: number } | null };
@@ -274,7 +279,9 @@ export class ModoCiudad {
     if (s.input.consumirInteractuar() && this.objetivo && !bloqueado) {
       // Tu local (abierto o no, si no está en quiebra): se entra directamente.
       const mio = this.parcelas.find((x) => x.id === this.objetivo);
-      if (mio && this.soySocio(mio) && mio.estado !== 'quiebra') void this.entrarEnMiLocal(mio.id);
+      if (this.objetivo === 'tablon') s.empleo();
+      else if (mio && this.soySocio(mio) && mio.estado !== 'quiebra') void this.entrarEnMiLocal(mio.id);
+      else if (mio && this.s.miTrabajo() === mio.id && mio.estado !== 'quiebra') void this.entrarEnMiLocal(mio.id, 'contratado');
       else void this.abrirFicha(this.objetivo);
     }
     this.pista();
@@ -297,11 +304,11 @@ export class ModoCiudad {
 
   private entrando = false;
 
-  private async entrarEnMiLocal(id: string): Promise<void> {
+  private async entrarEnMiLocal(id: string, tipo: 'socio' | 'contratado' = 'socio'): Promise<void> {
     if (this.entrando) return;
     this.entrando = true;
     try {
-      await this.s.entrar({ tipo: 'socio', restauranteId: id }, this.nombreDe(id));
+      await this.s.entrar({ tipo, restauranteId: id }, this.nombreDe(id));
     } catch (err) {
       this.s.avisar((err as Error).message, 'urgente');
     } finally {
@@ -334,14 +341,23 @@ export class ModoCiudad {
   private nombreDe(id: string): string {
     if (id.startsWith('trabajo:')) return CIUDAD.trabajos.find((t) => `trabajo:${t.id}` === id)?.nombre ?? '';
     if (id.startsWith('solar:')) return 'Parcela libre';
+    if (id === 'tablon') return 'Tablón de empleo';
     return this.parcelas.find((p) => p.id === id)?.nombre ?? '';
   }
 
   private pista(): void {
     const k = (t: string) => `<kbd>${t}</kbd>`;
     const mio = this.parcelas.find((x) => x.id === this.objetivo);
+    const verbo =
+      this.objetivo === 'tablon' || this.objetivo?.startsWith('solar:')
+        ? 'mirar'
+        : mio && this.soySocio(mio) && mio.estado !== 'quiebra'
+          ? 'entrar a cocinar en'
+          : mio && this.s.miTrabajo() === mio.id && mio.estado !== 'quiebra'
+            ? 'entrar a trabajar en'
+            : 'entrar en';
     const html = this.objetivo
-      ? `${k('E')} ${this.objetivo.startsWith('solar:') ? 'ver' : mio && this.soySocio(mio) && mio.estado !== 'quiebra' ? 'entrar a cocinar en' : 'entrar en'} ${escapar(this.nombreDe(this.objetivo))}`
+      ? `${k('E')} ${verbo} ${this.objetivo === 'tablon' ? 'el tablón de empleo' : escapar(this.nombreDe(this.objetivo))}`
       : `${k('WASD')} pasear · acércate a una puerta · ${k('Intro')} hablar · ${k('M')} mapa`;
     const el = this.el('#pista-ciudad');
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -352,12 +368,17 @@ export class ModoCiudad {
     s.overlay.begin();
     for (const p of this.parcelas) {
       if (!this.vista.anclaCartel(p.id, this.tmp)) continue;
-      const html = `<b>${escapar(p.nombre)}</b>${estrellas(p.reputacion)}<span class="estado-${p.estado}">${ESTADOS[p.estado]}</span>`;
+      const busca = p.seBusca?.length && p.estado !== 'quiebra' ? `<span class="se-busca">Se busca ${p.seBusca.map((r) => nombreRol(r).toLowerCase()).join(' y ')}</span>` : '';
+      const html = `<b>${escapar(p.nombre)}</b>${estrellas(p.reputacion)}<span class="estado-${p.estado}">${ESTADOS[p.estado]}</span>${busca}`;
       s.overlay.poner(`cartel-${p.id}`, this.tmp, s.camera, html, `cartel ${this.objetivo === p.id ? 'activo' : ''}`);
     }
     for (const t of CIUDAD.trabajos) {
       if (!this.vista.anclaCartel(`trabajo:${t.id}`, this.tmp)) continue;
       s.overlay.poner(`cartel-${t.id}`, this.tmp.setY(this.tmp.y + 1.2), s.camera, `<b>${escapar(t.nombre)}</b><span class="estado-trabajo">Se busca cocinero</span>`, `cartel trabajo ${this.objetivo === `trabajo:${t.id}` ? 'activo' : ''}`);
+    }
+    if (this.vista.anclaCartel('tablon', this.tmp)) {
+      const n = this.parcelas.reduce((t, p) => t + (p.seBusca?.length ?? 0), 0);
+      s.overlay.poner('cartel-tablon', this.tmp.setY(2.9), s.camera, `<b>💼 Tablón de empleo</b><span class="estado-trabajo">${n ? `${n} anuncio${n > 1 ? 's' : ''}` : 'Busco trabajo'}</span>`, `cartel trabajo ${this.objetivo === 'tablon' ? 'activo' : ''}`);
     }
     if (this.objetivo?.startsWith('solar:') && this.vista.anclaCartel(this.objetivo, this.tmp)) {
       s.overlay.poner('cartel-solar', this.tmp.setY(1.9), s.camera, '<b>Se alquila</b>', 'cartel activo');
@@ -448,9 +469,12 @@ export class ModoCiudad {
       const a = CIUDAD.reapertura.aporte;
       accion = `<p class="equipo-nota">Quebró. Se reabre desde el día 1 conservando licencias, mejoras y decoración, con ${a} € de tu cartera (tienes ${cartera} €).</p>
         <button type="button" class="boton-principal" data-ficha="reabrir" data-id="${id}" ${cartera < a ? 'disabled' : ''}>Reabrir por ${a} €</button>
-        ${cartera < a ? '<p class="equipo-nota">Trabaja un turno en el Gran Hotel o en La Cadena para reunirlo.</p>' : ''}`;
+        ${cartera < a ? '<p class="equipo-nota">Trabaja un turno en el Gran Hotel o en La Cadena, o busca trabajo en el <button type="button" class="boton-texto" data-ficha="tablon">tablón de empleo</button>, para reunirlo.</p>' : ''}`;
     } else if (socio) {
       accion = `<button type="button" class="boton-principal" data-ficha="cocinar" data-id="${id}">Entrar a cocinar</button>`;
+    } else if (this.s.miTrabajo() === id && f.estado !== 'quiebra') {
+      accion = `<p class="equipo-nota">Trabajas aquí. Cocinas y sirves con ellos; el sueldo se cobra al cerrar el día.</p>
+        <button type="button" class="boton-principal" data-ficha="contratado" data-id="${id}">Entrar a trabajar</button>`;
     } else if (f.estado === 'abierto') {
       const comidas = f.carta.filter((c) => !c.bebida);
       const bebidas = f.carta.filter((c) => c.bebida);
@@ -472,8 +496,9 @@ export class ModoCiudad {
       )
       .join('');
     this.abrirPantalla(id, `Día ${f.dia} · ${ESTADOS[f.estado]}`, f.nombre, `
-      <p class="ficha-rep">${estrellas(f.reputacion)} <b>${f.reputacion.toFixed(1).replace('.', ',')}</b> · ${f.socios.map(escapar).join(', ')}</p>
+      <p class="ficha-rep">${estrellas(f.reputacion)} <b>${f.reputacion.toFixed(1).replace('.', ',')}</b> · ${f.socios.map(escapar).join(', ')}${f.empleados?.length ? ` · trabajan aquí ${f.empleados.map(escapar).join(', ')}` : ''}</p>
       ${accion}
+      ${f.seBusca?.length && !socio ? `<p class="equipo-nota se-busca-nota">Se busca ${f.seBusca.map((r) => nombreRol(r).toLowerCase()).join(' y ')}. <button type="button" class="boton-texto" data-ficha="tablon">Ver el tablón de empleo</button></p>` : ''}
       <h3>Reseñas</h3>
       <ul class="resenas">${resenas || '<li class="vacio">Aún no tiene reseñas.</li>'}</ul>`);
     this.fichaAbierta = id;
@@ -485,6 +510,7 @@ export class ModoCiudad {
       `<li><div class="plato-info"><strong>${escapar(nombre)}</strong><span class="detalle">${detalle}</span></div><button type="button" data-ficha="ir" data-id="${id}">Ir</button></li>`;
     const filas = [
       fila('plaza', 'Plaza', 'Fuente y chat de la ciudad'),
+      fila('tablon', '💼 Tablón de empleo', 'Anuncios de trabajo de los restaurantes'),
       ...CIUDAD.trabajos.map((t) => fila(`trabajo:${t.id}`, t.nombre, `Trabajo: ${t.salarioBase} € + ${t.porCliente} € por cliente`)),
       ...[...this.parcelas]
         .sort((a, b) => Number(this.soySocio(b)) - Number(this.soySocio(a)) || b.reputacion - a.reputacion)
@@ -533,6 +559,13 @@ export class ModoCiudad {
         return;
       case 'cocinar':
         await this.ir({ tipo: 'socio', restauranteId: id }, this.nombreDe(id), b);
+        return;
+      case 'contratado':
+        await this.ir({ tipo: 'contratado', restauranteId: id }, this.nombreDe(id), b);
+        return;
+      case 'tablon':
+        this.cerrarFicha();
+        this.s.empleo();
         return;
       case 'trabajar':
         await this.ir({ tipo: 'empleado', trabajoId: id }, CIUDAD.trabajos.find((t) => t.id === id)?.nombre ?? '', b);

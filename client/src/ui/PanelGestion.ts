@@ -5,7 +5,7 @@ import type { Empleado, Receta, TipoIngrediente } from '../sim/types';
 import { TIPOS_INGREDIENTE } from '../sim/types';
 import { COLOR_INGREDIENTE, chipsReceta } from './Hud';
 
-export type Pestana = 'mercado' | 'menu' | 'licencias' | 'personal' | 'local';
+export type Pestana = 'mercado' | 'menu' | 'licencias' | 'personal' | 'jugadores' | 'local';
 
 /**
  * Panel de gestión (Tab): mercado de ingredientes y menú del día con precios.
@@ -70,6 +70,10 @@ export class PanelGestion {
         this.editar?.();
         break;
       default: {
+        if (accion.startsWith('empleo-')) {
+          void this.empleo?.accion(accion, valor);
+          return;
+        }
         if (!esAccionGestion(accion)) break;
         // En equipo, la partida vive en el servidor: se le pide y la respuesta llega sola.
         if (this.remoto) {
@@ -90,6 +94,10 @@ export class PanelGestion {
   /** En una partida en equipo: manda la acción al servidor en vez de aplicarla aquí. */
   remoto?: (accion: string, valor: string) => void;
 
+  /** Fase 5: pestaña "Jugadores" (contratar a otros jugadores). Solo en línea y siendo socio. */
+  empleo?: { dibujar: () => string; accion: (accion: string, valor: string) => Promise<void> };
+  private ultimoHtml = '';
+
   /** Entrar en el modo edición del local (lo pone Game). */
   editar?: () => void;
 
@@ -98,8 +106,10 @@ export class PanelGestion {
 
   private dibujar(): void {
     const p = this.partida!;
+    if (this.pestana === 'jugadores' && !this.empleo) this.pestana = 'personal';
     for (const b of this.raiz.querySelectorAll<HTMLElement>('.panel-pestanas button')) {
       b.classList.toggle('activa', b.dataset.valor === this.pestana);
+      if (b.dataset.valor === 'jugadores') b.hidden = !this.empleo;
     }
     this.el('#panel-caja').textContent = `Caja: ${Math.round(p.caja)} €`;
     const vistas: Record<Pestana, (p: Partida) => string> = {
@@ -107,9 +117,14 @@ export class PanelGestion {
       menu: (x) => this.menu(x),
       licencias: (x) => this.licencias(x),
       personal: (x) => this.personal(x),
+      jugadores: () => this.empleo?.dibujar() ?? '',
       local: (x) => this.local(x),
     };
-    this.cuerpo.innerHTML = vistas[this.pestana](p);
+    // Sin cambios no se redibuja (no se pierde lo que se está escribiendo en un formulario).
+    const html = vistas[this.pestana](p);
+    if (html === this.ultimoHtml && this.cuerpo.childElementCount) return;
+    this.ultimoHtml = html;
+    this.cuerpo.innerHTML = html;
   }
 
   private mercado(p: Partida): string {

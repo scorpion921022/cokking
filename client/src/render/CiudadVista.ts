@@ -243,6 +243,33 @@ export class CiudadVista {
     g.add(caja('#f2efe6', 2.9, 0.25, 2.9, kx, 2.2, kz));
     g.add(caja('#d23a2c', 2.5, 0.12, 0.8, kx - 1.5, 1.9, kz, true));
     this.obstaculos.push({ minX: kx - 1.2, maxX: kx + 1.2, minZ: kz - 1.2, maxZ: kz + 1.2 });
+    // Fase 5: tablón de empleo (anuncios de trabajo), frente al quiosco y mirando a la fuente.
+    const tx = x - m + 3;
+    const tz = z;
+    const tablon = new THREE.Group();
+    tablon.position.set(tx, 0, tz);
+    tablon.rotation.y = Math.PI / 2;
+    for (const dx of [-1.1, 1.1]) tablon.add(caja('#5b3b26', 0.16, 2.3, 0.16, dx, 0, 0));
+    tablon.add(caja('#9a6b43', 2.6, 1.4, 0.14, 0, 0.75, 0));
+    tablon.add(caja('#c9a477', 2.35, 1.2, 0.02, 0, 0.85, 0.08, false));
+    tablon.add(caja('#7a4a2c', 2.9, 0.16, 0.5, 0, 2.3, 0));
+    for (const [px, py, c] of [[-0.75, 1.65, '#f6f1e3'], [0, 1.55, '#fde68a'], [0.72, 1.7, '#cde9f6'], [-0.4, 1.05, '#f8d5d5'], [0.5, 1.1, '#f6f1e3']] as const) {
+      tablon.add(caja(c, 0.5, 0.42, 0.02, px, py - 0.21, 0.1, false));
+    }
+    g.add(tablon);
+    this.obstaculos.push({ minX: tx - 0.3, maxX: tx + 0.3, minZ: tz - 1.4, maxZ: tz + 1.4 });
+    this.puertas.set('tablon', {
+      manzana: [mz.i, mz.k],
+      cara: 1,
+      ancho: 2.6,
+      fondo: 0.3,
+      normal: { x: 1, z: 0 },
+      giro: Math.PI / 2,
+      centro: { x: tx, z: tz },
+      fachada: { x: tx + 0.1, z: tz },
+      puerta: { x: tx + 1, z: tz },
+      caja: { minX: tx - 0.3, maxX: tx + 0.3, minZ: tz - 1.4, maxZ: tz + 1.4 },
+    });
     // Farolas.
     for (const [dx, dz] of [[-6, 0], [6, 0], [0, -6], [0, 6]] as const) this.farola(g, s, x + dx * 1.35, z + dz * 1.35);
   }

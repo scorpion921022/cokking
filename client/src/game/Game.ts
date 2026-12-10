@@ -21,6 +21,7 @@ import { PanelGestion } from '../ui/PanelGestion';
 import { WorldOverlay, barra, colorPaciencia } from '../ui/WorldOverlay';
 import { Api, Conexion, type Bienvenida, type Destino, type RespuestaGestion } from '../net/Red';
 import { CIUDAD } from '../sim/Ciudad';
+import { PanelEmpleo, nombreRol } from '../ui/PanelEmpleo';
 import { ModoCiudad } from './ModoCiudad';
 import { aplicarJornada, aplicarPartida } from '../sim/Espejo';
 import type { FaseSala, Instantanea } from '../sim/Sala';
@@ -89,6 +90,8 @@ export class Game {
   private readonly vestibulo: Vestibulo;
   private red: Red | null = null;
   private readonly ciudad: ModoCiudad;
+  /** Fase 5: tablón de empleo, ofertas y contratar jugadores. */
+  private readonly empleo: PanelEmpleo;
   /** Dónde se vuelve a la calle al salir de un local (si se entró desde la ciudad). */
   private regreso: { x: number; z: number } | null = null;
   private saliendo = false;
@@ -176,6 +179,7 @@ export class Game {
       (c, b) => this.entrarEnEquipo(c, b),
       () => this.hud.mostrarInicio(true, this.cargarGuardado()?.dia ?? null),
       () => this.irACiudad(),
+      (id) => this.irATrabajo(id),
     );
     this.ciudad = new ModoCiudad({
       scene: this.scene,
@@ -192,8 +196,24 @@ export class Game {
       entrar: (d, nombre) => this.entrarDesdeCiudad(d, nombre),
       salir: () => void this.salirDeCiudad(),
       misRestaurantes: () => void this.salirDeCiudad(),
-      miLocal: () => (this.red?.rol === 'socio' ? this.red.restaurante.id : null),
+      miLocal: () => (this.red?.rol === 'socio' || this.red?.rol === 'contratado' ? this.red.restaurante.id : null),
+      miTrabajo: () => this.empleo.trabajo?.restauranteId ?? null,
+      empleo: () => void this.empleo.abrir(),
     });
+    this.empleo = new PanelEmpleo({
+      api: this.api,
+      avisar: (t, tipo) => this.hud.avisar(t, tipo),
+      sonar: (x) => this.audio.tocar(x),
+      bloquear: (si) => {
+        if (si) this.input.soltarTodo();
+        this.input.bloqueado = si;
+        if (!si) this.canvas.focus();
+      },
+      irATrabajo: (id) => void this.irATrabajo(id).catch((e: Error) => this.hud.avisar(e.message, 'urgente')),
+      refrescarPanel: () => this.panel.refrescar(),
+      pestanaAbierta: () => this.panel.abierto && this.panel.pestanaActual === 'jugadores',
+    });
+    this.el('#ciudad-empleo').addEventListener('click', () => void this.empleo.abrir());
     this.instalarEquipo();
     this.instalarInvitaciones();
     this.instalarVisita();
@@ -342,6 +362,7 @@ export class Game {
     if (this.fase !== 'jugando') return;
     if (this.red && this.red.rol !== 'socio') {
       if (this.red.rol === 'empleado') this.hud.avisar('Eres empleado: la gestión es cosa de la casa', 'info');
+      if (this.red.rol === 'contratado') this.hud.avisar('Eres empleado: la caja, las compras y los precios son cosa de los socios', 'info');
       return;
     }
     if (this.panel.abierto) {
@@ -497,6 +518,7 @@ export class Game {
   // La ciudad (fase 4)
 
   private async irACiudad(regreso?: { x: number; z: number } | { cerca: string }): Promise<void> {
+    void this.empleo.refrescar();
     await this.ciudad.entrar(regreso);
     this.fase = 'inicio';
     this.hud.mostrarInicio(false);
@@ -523,7 +545,7 @@ export class Game {
     const red = this.red;
     if (red) {
       // Tu local sigue abierto: se vuelve a entrar sin reconectar.
-      if (destino.tipo === 'socio' && red.rol === 'socio' && red.restaurante.id === destino.restauranteId) return this.volverAlLocal();
+      if ((destino.tipo === 'socio' || destino.tipo === 'contratado') && red.rol === destino.tipo && red.restaurante.id === destino.restauranteId) return this.volverAlLocal();
       // A otro sitio: dejas tu local (si no queda ningún socio, cierra).
       this.soltarRed();
     }
@@ -532,7 +554,7 @@ export class Game {
     const regreso = this.ciudad.regresoDe(destino);
     await this.salirDeCiudad(false);
     this.entrarEnEquipo(conexion, b);
-    if (destino.tipo === 'socio') {
+    if (destino.tipo === 'socio' || destino.tipo === 'contratado') {
       // Entras por la puerta de la calle.
       conexion.enviar({ t: 'calle', fuera: false });
       const p = this.layout.puerta;
@@ -749,10 +771,16 @@ export class Game {
     conexion.alSalir = (motivo) => this.salirDeEquipo(motivo);
     const rol = this.red.rol;
     document.body.classList.toggle('de-cliente', rol === 'cliente');
-    document.body.classList.toggle('de-empleado', rol === 'empleado');
+    document.body.classList.toggle('de-empleado', rol === 'empleado' || rol === 'contratado');
     this.chef.raiz.visible = rol !== 'cliente';
     this.el('#boton-invitar').hidden = rol !== 'socio';
-    this.el('#boton-calle').hidden = rol !== 'socio';
+    this.el('#boton-calle').hidden = rol !== 'socio' && rol !== 'contratado';
+    // Fase 5: los socios contratan a otros jugadores desde la pestaña Jugadores.
+    const restauranteId = b.restaurante.id;
+    this.panel.empleo =
+      rol === 'socio'
+        ? { dibujar: () => this.empleo.dibujarRestaurante(restauranteId), accion: (a, v) => this.empleo.accionRestaurante(a, v) }
+        : undefined;
     this.el('#visita').hidden = rol !== 'cliente';
     this.el('#visita-lugar').textContent = `De visita en ${b.restaurante.nombre}`;
     this.el('#pantalla-resena').hidden = true;
@@ -761,6 +789,10 @@ export class Game {
     this.actualizarPlaca();
     if (rol === 'socio') this.hud.avisar(`Estás en ${b.restaurante.nombre}. Código para invitar: ${b.restaurante.codigo}`, 'logro');
     else if (rol === 'empleado') this.hud.avisar(`Turno en ${b.restaurante.nombre}: cocina lo que pidan, el camarero sirve`, 'logro');
+    else if (rol === 'contratado') {
+      this.hud.avisar(`A trabajar en ${b.restaurante.nombre}: el sueldo se cobra al cerrar el día`, 'logro');
+      void this.empleo.refrescar().then(() => this.actualizarPlaca());
+    }
     else this.hud.avisar(`Bienvenido a ${b.restaurante.nombre}: enseguida te atienden`, 'logro');
     if (rol !== 'cliente' && b.perfil && b.perfil.inspiradoHasta > Date.now()) this.hud.avisar('✨ Vienes inspirado: cortas y friegas más rápido', 'logro');
     this.canvas.focus();
@@ -777,6 +809,9 @@ export class Game {
     }
     this.red = null;
     this.panel.remoto = undefined;
+    this.panel.empleo = undefined;
+    // Un empleado que deja de serlo sale a la calle, delante de la puerta.
+    if (red.rol === 'contratado' && !this.regreso) this.regreso = this.ciudad.regresoDe({ tipo: 'contratado', restauranteId: red.restaurante.id });
     this.el('#placa-equipo').hidden = true;
     this.el('#aviso-red').hidden = true;
     this.sociosVista.update([], 0, 0, 0);
@@ -808,6 +843,7 @@ export class Game {
     this.red = null;
     this.regreso = null;
     this.panel.remoto = undefined;
+    this.panel.empleo = undefined;
     this.el('#placa-equipo').hidden = true;
     this.sociosVista.update([], 0, 0, 0);
     void red.conexion.salir();
@@ -931,15 +967,16 @@ export class Game {
     const preguntar = async () => {
       if (this.modoLocal || !this.api.sesion || document.hidden) return;
       try {
-        const { invitaciones } = await this.api.avisos();
-        for (const inv of invitaciones) {
+        const avisos = await this.api.avisos();
+        this.empleo.alAvisos(avisos);
+        for (const inv of avisos.invitaciones) {
           if (vistas.has(inv.id)) continue;
           vistas.add(inv.id);
           const div = document.createElement('div');
           div.className = 'invitacion';
           div.dataset.id = inv.id;
           div.innerHTML = `<p><b>${escapar(inv.de)}</b> te invita a ser socio de <b>${escapar(inv.restaurante)}</b></p>
-            <div class="fila-botones"><button type="button" class="boton-principal" data-aceptar="1">Aceptar</button><button type="button" class="boton-secundario" data-rechazar="1">Ahora no</button></div>`;
+            <div class="fila-botones"><button type="button" class="boton-principal" data-aceptar="1">Aceptar</button><button type="button" class="boton-principal boton-secundario" data-rechazar="1">Ahora no</button></div>`;
           caja.append(div);
           this.audio.tocar('campana');
         }
@@ -952,7 +989,8 @@ export class Game {
     caja.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       const div = b?.closest<HTMLElement>('.invitacion');
-      if (!b || !div || b.disabled) return;
+      // Las tarjetas de empleo (ofertas, valoraciones) las atiende PanelEmpleo.
+      if (!b || !div || b.disabled || !div.dataset.id) return;
       const aceptar = Boolean(b.dataset.aceptar);
       for (const x of div.querySelectorAll('button')) x.disabled = true;
       this.api.responder(div.dataset.id!, aceptar).then(
@@ -983,6 +1021,23 @@ export class Game {
     this.entrarEnEquipo(conexion, b);
   }
 
+  /** Fase 5: a trabajar al restaurante que te contrató (en la calle: a su puerta). */
+  private async irATrabajo(id: string): Promise<void> {
+    if (this.ciudad.activo) {
+      if (this.red?.rol === 'contratado' && this.red.restaurante.id === id) return this.volverAlLocal();
+      this.ciudad.teleport(id);
+      this.hud.avisar('Pulsa E (o Entrar) en la puerta para empezar a trabajar', 'info');
+      return;
+    }
+    if (this.red?.restaurante.id === id) return;
+    if (this.red) this.soltarRed();
+    const conexion = new Conexion(this.api);
+    const b = await conexion.conectar({ tipo: 'contratado', restauranteId: id });
+    this.vestibulo.cerrar();
+    this.hud.mostrarInicio(false);
+    this.entrarEnEquipo(conexion, b);
+  }
+
   private actualizarPlaca(): void {
     const red = this.red;
     if (!red) return;
@@ -995,7 +1050,9 @@ export class Game {
         ? `De visita en ${nombre}`
         : red.rol === 'empleado'
           ? `Turno en ${nombre}`
-          : `${nombre} · código <b>${red.restaurante.codigo}</b> · ${dentro} de 4 dentro${fuera ? ` · ${fuera} en la calle` : ''}`;
+          : red.rol === 'contratado'
+            ? `Trabajas en ${nombre}${this.empleo.trabajo ? ` · ${nombreRol(this.empleo.trabajo.rol).toLowerCase()} · ${this.empleo.trabajo.salario} €/día` : ''}${fuera ? ' · en la calle' : ''}`
+            : `${nombre} · código <b>${red.restaurante.codigo}</b> · ${dentro} de 4 dentro${fuera ? ` · ${fuera} en la calle` : ''}`;
   }
 
   private alGestionRemota(r: RespuestaGestion): void {
@@ -1096,7 +1153,7 @@ export class Game {
       aceleracion: this.tuning.acceleration,
     });
     this.objetivoId = this.buscarObjetivo();
-    if (red.rol === 'socio' && this.enLaPuerta()) {
+    if ((red.rol === 'socio' || red.rol === 'contratado') && this.enLaPuerta()) {
       this.salirALaCalle();
       return;
     }
@@ -1134,14 +1191,15 @@ export class Game {
   /** Cómo va tu local mientras paseas por la calle. */
   private textoLocal(): string | null {
     const red = this.red;
-    if (!red || red.rol !== 'socio') return null;
-    if (red.fase !== 'jugando') return `🏠 ${red.restaurante.nombre} · día cerrado: entra para seguir`;
+    if (!red || (red.rol !== 'socio' && red.rol !== 'contratado')) return null;
+    const icono = red.rol === 'socio' ? '🏠' : '💼';
+    if (red.fase !== 'jugando') return `${icono} ${red.restaurante.nombre} · día cerrado: entra para seguir`;
     const r = this.sim;
     const t = Math.max(0, Math.ceil(r.restante));
     const reloj = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     const fase = { preparacion: 'preparando', servicio: 'abierto', ultimos: 'cerrando', cerrado: 'cerrado' }[r.fase];
     const clientes = r.clientes.length;
-    return `🏠 ${red.restaurante.nombre} · ${fase} ${reloj}${clientes ? ` · ${clientes} cliente${clientes > 1 ? 's' : ''}` : ''}`;
+    return `${icono} ${red.restaurante.nombre} · ${fase} ${reloj}${clientes ? ` · ${clientes} cliente${clientes > 1 ? 's' : ''}` : ''}`;
   }
 
   /** ¿Ha cruzado el chef la puerta del local (hacia la acera)? */
@@ -1894,6 +1952,7 @@ export class Game {
         mesas: this.sim.mesas.length,
         editando: this.editando,
         ciudad: this.ciudad?.activo ? this.ciudad.diagnostico() : null,
+        trabajo: this.empleo?.trabajo ? { restaurante: this.empleo.trabajo.restauranteId, rol: this.empleo.trabajo.rol, salario: this.empleo.trabajo.salario } : null,
         red: this.red
           ? {
               rol: this.red.rol,

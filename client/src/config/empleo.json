@@ -1,0 +1,14 @@
+{
+  "_nota": "Fase 5 · Economía entre jugadores (GDD secciones 8, 13 y 16). Contratar a otros jugadores, tablón de empleo y sueldos.",
+  "roles": ["cocinero", "camarero", "ayudante", "friegaplatos"],
+  "_salarioMinimo": "Antiabuso (GDD 16): ninguna oferta a un jugador puede pagar menos que esto por día.",
+  "salarioMinimo": { "cocinero": 30, "camarero": 24, "ayudante": 20, "friegaplatos": 14 },
+  "salarioMaximo": 300,
+  "_presenciaMinima": "Parte del servicio que el empleado tiene que estar dentro del local para cobrar el día (si no, cuenta como ausente).",
+  "presenciaMinima": 0.4,
+  "maxEmpleadosPorRestaurante": 4,
+  "maxOfertasPublicas": 3,
+  "horasOferta": 48,
+  "horasInvitacion": 48,
+  "diasValoracion": 7
+}

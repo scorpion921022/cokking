@@ -75,3 +75,32 @@ test('móvil: modo edición del local con el dedo', async ({ page }) => {
   await expect(page.locator('#edicion')).toBeHidden();
   await expect(page.locator('#touch-controls')).toBeVisible();
 });
+
+test('móvil en línea: a la calle con su botón y de vuelta con Entrar', async ({ page }) => {
+  const errores: string[] = [];
+  page.on('pageerror', (err) => errores.push(err.message));
+  const sufijo = String(Date.now() % 100000);
+  await page.goto('/?servidor=http://127.0.0.1:2568');
+  await page.locator('#boton-equipo').tap({ timeout: 15_000 });
+  await page.locator('input[name=nombre]').fill(`Movil${sufijo}`);
+  await page.locator('input[name=contrasena]').fill('clave123');
+  await page.locator('button[value=registro]').tap();
+  await page.locator('form[data-form=crear] input').fill(`Bar ${sufijo}`);
+  await page.locator('form[data-form=crear] button').tap();
+  await expect(page.locator('#placa-equipo')).toBeVisible({ timeout: 15_000 });
+
+  // A la calle: aparece delante de su puerta, con el estado del local y el botón Entrar.
+  await page.locator('#boton-calle').tap();
+  await expect(page.locator('#hud-ciudad')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#ciudad-local')).toContainText(`Bar ${sufijo}`, { timeout: 10_000 });
+  await expect(page.locator('#boton-coger')).toHaveText('Entrar', { timeout: 10_000 });
+  // El chat no tapa la fila del local.
+  const local = (await page.locator('#ciudad-local').boundingBox())!;
+  const chat = (await page.locator('#chat-form').boundingBox())!;
+  expect(chat.y).toBeGreaterThanOrEqual(local.y + local.height - 1);
+
+  await page.locator('#boton-coger').tap();
+  await expect(page.locator('#hud-ciudad')).toBeHidden({ timeout: 15_000 });
+  await expect(page.locator('#boton-coger')).toHaveText('Coger');
+  expect(errores).toEqual([]);
+});

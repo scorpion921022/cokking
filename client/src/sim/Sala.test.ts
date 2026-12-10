@@ -3,6 +3,7 @@ import balanceJson from '../config/balance.json';
 import layoutJson from '../config/layout.json';
 import { aplicarJornada, aplicarPartida } from './Espejo';
 import { Partida } from './Partida';
+import { EMPLEO, media, motivoOferta, sueldosDelDia, type Contrato, type PagoSueldo } from './Empleo';
 import { Sala } from './Sala';
 import type { Balance, Layout } from './types';
 
@@ -187,5 +188,93 @@ describe('Fase 3 – sala de equipo', () => {
     aplicarPartida(espejo, s.cambios()!.partida!);
     expect(espejo.caja).toBe(s.partida.caja);
     expect(espejo.inventario.cantidad('papa')).toBe(s.partida.inventario.cantidad('papa'));
+  });
+});
+
+describe('Fase 5 – jugadores contratados', () => {
+  const beto: Contrato = { cuenta: 'Beto', nombre: 'Beto', rol: 'cocinero', salario: 35, desde: '', dias: 0 };
+  const carla: Contrato = { cuenta: 'Carla', nombre: 'Carla', rol: 'camarero', salario: 26, desde: '', dias: 0 };
+
+  function salaConEmpleados(contratos: Contrato[], pagos: PagoSueldo[]): Sala {
+    const b: Balance = structuredClone(balance);
+    b.jornada.primerClienteSegundos = 9999;
+    return new Sala(Partida.nueva(b, layout, 5), () => {}, { contratos: () => contratos, alSueldo: (p) => pagos.push(p) });
+  }
+
+  it('el contratado cocina y abre, pero no toca la caja ni las compras', () => {
+    const s = salaConEmpleados([beto], []);
+    s.entrar('b', 'Beto', 'Beto', 1, 'contratado');
+    const caja = s.partida.caja;
+    const r = s.intencion('b', { t: 'gestion', accion: 'comprar', valor: 'papa' });
+    expect(r).toMatchObject({ ok: false });
+    expect(r && !r.ok && r.motivo).toMatch(/socios/);
+    expect(s.partida.caja).toBe(caja);
+    ir(s, 'b', 'nevera-verduras');
+    s.intencion('b', { t: 'tomarDe', id: 'nevera-verduras', indice: 0 });
+    expect(s.jugadores.get('b')!.actor.mano).not.toBeNull();
+    s.intencion('b', { t: 'abrir' });
+    expect(s.jornada.fase).toBe('servicio');
+    expect(s.completa().jugadores![0].rol).toBe('contratado');
+  });
+
+  it('al cierre cobra quien estuvo dentro; el ausente no; sale de la caja', () => {
+    const pagos: PagoSueldo[] = [];
+    const s = salaConEmpleados([beto, carla], pagos);
+    s.entrar('a', 'Ana', 'Ana');
+    s.entrar('b', 'Beto', 'Beto', 1, 'contratado');
+    s.entrar('c', 'Carla', 'Carla', 1, 'contratado');
+    s.intencion('a', { t: 'abrir' });
+    // Carla sale a la calle casi todo el servicio: no llega al mínimo.
+    avanzar(s, 2);
+    s.intencion('c', { t: 'calle', fuera: true });
+    avanzar(s, 8);
+    expect(s.presencia.get('beto')).toBeGreaterThan(9);
+    const caja = s.partida.caja;
+    s.jornada.tiempo = s.jornada.duracion;
+    avanzar(s, 30);
+    expect(s.fase).toBe('resumen');
+    expect(pagos).toEqual([expect.objectContaining({ cuenta: 'Beto', importe: 35, presente: true })]);
+    expect(s.sueldos!.find((p) => p.cuenta === 'Carla')).toMatchObject({ presente: false, importe: 0 });
+    expect(s.resumen!.salarios).toBe(35);
+    expect(s.resumen!.cajaFinal).toBeLessThanOrEqual(caja - 35);
+    expect(s.resumen!.avisos.join(' ')).toMatch(/Beto cobró 35/);
+    expect(s.resumen!.avisos.join(' ')).toMatch(/Carla no vino/);
+    // El día siguiente empieza de cero.
+    s.intencion('a', { t: 'siguienteDia' });
+    expect(s.presencia.size).toBe(0);
+    expect(s.servicioHoy).toBe(0);
+  });
+
+  it('despedir a mitad de día paga el día si ya trabajó y lo saca del local', () => {
+    const pagos: PagoSueldo[] = [];
+    const s = salaConEmpleados([beto], pagos);
+    s.entrar('a', 'Ana', 'Ana');
+    s.entrar('b', 'Beto', 'Beto', 1, 'contratado');
+    s.intencion('a', { t: 'abrir' });
+    avanzar(s, 3);
+    const caja = s.partida.caja;
+    expect(s.despedirJugador(beto)).toBe(35);
+    expect(s.jugadores.has('b')).toBe(false);
+    expect(s.partida.caja).toBeCloseTo(caja - 35, 2);
+    expect(pagos).toHaveLength(1);
+    // Sin haber trabajado hoy no se paga nada.
+    s.entrar('c', 'Carla', 'Carla', 1, 'contratado');
+    expect(s.despedirJugador(carla)).toBe(0);
+  });
+});
+
+describe('Fase 5 – reglas de empleo', () => {
+  it('salario mínimo por puesto y sueldos por presencia', () => {
+    expect(motivoOferta('cocinero', EMPLEO.salarioMinimo.cocinero - 1)).toMatch(/mínimo/);
+    expect(motivoOferta('cocinero', EMPLEO.salarioMinimo.cocinero)).toBeNull();
+    expect(motivoOferta('bartender', 50)).toMatch(/puesto/);
+    expect(motivoOferta('camarero', 25.5)).toMatch(/entero/);
+    expect(motivoOferta('camarero', EMPLEO.salarioMaximo + 1)).toMatch(/Como mucho/);
+    const c: Contrato = { cuenta: 'Eva', nombre: 'Eva', rol: 'ayudante', salario: 22, desde: '', dias: 0 };
+    const justo = new Map([['eva', 100 * EMPLEO.presenciaMinima]]);
+    expect(sueldosDelDia([c], justo, 100)[0]).toMatchObject({ presente: true, importe: 22 });
+    expect(sueldosDelDia([c], new Map([['eva', 10]]), 100)[0]).toMatchObject({ presente: false, importe: 0 });
+    expect(media([5, 4, 4])).toBe(4.3);
+    expect(media([])).toBeNull();
   });
 });

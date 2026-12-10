@@ -302,6 +302,16 @@ export class Partida {
     j.plantilla.sincronizar();
   }
 
+  /**
+   * Fase 5: paga de la caja el sueldo de un empleado jugador. Cuenta como gasto
+   * de salarios del día (igual que un finiquito: ya ha salido de la caja).
+   */
+  pagarSueldoJugador(importe: number): void {
+    if (!(importe > 0)) return;
+    this.estado.caja = Math.round((this.estado.caja - importe) * 100) / 100;
+    this.estado.finiquitos = Math.round(((this.estado.finiquitos ?? 0) + importe) * 100) / 100;
+  }
+
   /** Cierra la jornada terminada: gastos, caducidad, reputación y quiebra. */
   cerrarDia(): ResumenDia {
     const r = this.jornada;

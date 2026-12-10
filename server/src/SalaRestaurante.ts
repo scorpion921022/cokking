@@ -1,10 +1,11 @@
 import type { Client } from 'colyseus';
 import type { FichaRestaurante } from './Almacen';
 import { CIUDAD, cargarPartida, Sala } from './juego';
+import { EMPLEO, type Contrato } from '../../client/src/sim/Empleo';
 import { RECONEXION, SalaJuego, type Auth, type InfoLocal } from './SalaJuego';
 
-type Opciones = { restauranteId: string; token: string; rol?: 'cliente'; pedido?: string[] };
-type AuthRestaurante = Auth & { cliente: boolean; pedido: string[] };
+type Opciones = { restauranteId: string; token: string; rol?: 'cliente' | 'contratado'; pedido?: string[] };
+type AuthRestaurante = Auth & { cliente: boolean; contratado?: boolean; pedido: string[] };
 
 /** Cada cuánto se guarda en disco mientras se prepara el día. */
 const GUARDADO_MS = 60_000;
@@ -25,11 +26,18 @@ export class SalaRestaurante extends SalaJuego {
     const ficha = this.almacen.restaurante(opciones.restauranteId);
     if (!ficha) throw new Error('Restaurante desconocido');
     this.ficha = ficha;
-    this.sala = new Sala(cargarPartida(ficha.partida), () => this.guardar(true), {
+    this.sala = new Sala(cargarPartida(ficha.partida), (resumen) => this.alCerrar(resumen.quiebra), {
       alPagar: (cuenta, importe) => this.almacen.moverCartera(cuenta, importe),
       alInspirar: (cuenta) => this.almacen.inspirar(cuenta, CIUDAD.inspiracion.minutos),
+      // Fase 5: sueldos de los jugadores contratados, de la caja a su cartera.
+      contratos: () => this.almacen.restaurante(this.ficha.id)?.empleados ?? [],
+      alSueldo: (pago) => {
+        this.almacen.moverCartera(pago.cuenta, pago.importe);
+        this.almacen.diaTrabajado(pago.cuenta, pago.rol, this.ficha.id);
+        this.almacen.avisar(pago.cuenta, `Has cobrado ${pago.importe} € en ${this.ficha.nombre}`);
+      },
     });
-    this.maxClients = 4 + MAX_VISITANTES;
+    this.maxClients = 4 + EMPLEO.maxEmpleadosPorRestaurante + MAX_VISITANTES;
     this.publicar();
     this.iniciar();
   }
@@ -39,8 +47,9 @@ export class SalaRestaurante extends SalaJuego {
     return { id: f.id, nombre: f.nombre, codigo: f.codigo, socios: f.socios, dueno: f.dueno };
   }
 
-  protected rol(client: Client): 'socio' | 'cliente' {
-    return (client.auth as AuthRestaurante).cliente ? 'cliente' : 'socio';
+  protected rol(client: Client): 'socio' | 'cliente' | 'contratado' {
+    const a = client.auth as AuthRestaurante;
+    return a.cliente ? 'cliente' : a.contratado ? 'contratado' : 'socio';
   }
 
   onAuth(_client: Client, opciones: Opciones): AuthRestaurante {
@@ -48,6 +57,10 @@ export class SalaRestaurante extends SalaJuego {
     if (!cuenta) throw new Error('Inicia sesión otra vez');
     const ficha = this.almacen.restaurante(opciones?.restauranteId);
     if (!ficha) throw new Error('Ese restaurante no existe');
+    if (opciones?.rol === 'contratado') {
+      if (!this.almacen.contratoEn(ficha, cuenta)) throw new Error('Ya no trabajas en este restaurante');
+      return { cuenta, cliente: false, contratado: true, pedido: [] };
+    }
     if (opciones?.rol !== 'cliente') {
       if (!this.almacen.esSocio(ficha, cuenta)) throw new Error('No eres socio de ese restaurante');
       return { cuenta, cliente: false, pedido: [] };
@@ -69,7 +82,7 @@ export class SalaRestaurante extends SalaJuego {
       const v = this.sala.entrarCliente(client.sessionId, auth.cuenta, nombre, auth.pedido);
       if (typeof v === 'string') throw new Error(v);
     } else {
-      this.sala.entrar(client.sessionId, auth.cuenta, nombre, this.ritmo(auth.cuenta));
+      this.sala.entrar(client.sessionId, auth.cuenta, nombre, this.ritmo(auth.cuenta), auth.contratado ? 'contratado' : 'socio');
     }
     this.bienvenida(client);
   }
@@ -90,6 +103,40 @@ export class SalaRestaurante extends SalaJuego {
     if (this.sala.jugadores.size === 0) {
       for (const c of this.clients) if ((c.auth as AuthRestaurante | undefined)?.cliente) c.leave(4001, 'El restaurante ha cerrado');
     }
+  }
+
+  /** Fase 5: despedir a un jugador contratado desde la API. Devuelve lo que se le paga del día. */
+  despedir(contrato: Contrato, motivo: string): number {
+    const pagado = this.sala.despedirJugador(contrato);
+    this.echar(contrato.cuenta, motivo);
+    this.guardar();
+    return pagado;
+  }
+
+  /** Cuentas con chef dentro de la sala ahora. */
+  cuentasDentro(): string[] {
+    return [...this.sala.jugadores.values()].filter((j) => j.conectado).map((j) => j.cuenta);
+  }
+
+  /** Saca a una cuenta de la sala (ya no trabaja aquí). */
+  echar(cuenta: string, motivo: string): void {
+    this.sala.sacarJugador(cuenta);
+    for (const c of this.clients) {
+      const a = c.auth as AuthRestaurante | undefined;
+      if (a?.contratado && a.cuenta.toLowerCase() === cuenta.toLowerCase()) c.leave(4002, motivo);
+    }
+  }
+
+  /** Al cerrar el día: si el restaurante quiebra, todos los empleados quedan despedidos (GDD 13). */
+  private alCerrar(quiebra: boolean): void {
+    this.guardar(true);
+    if (!quiebra) return;
+    const ficha = this.almacen.restaurante(this.ficha.id);
+    for (const c of [...(ficha?.empleados ?? [])]) {
+      this.almacen.terminarContrato(this.ficha.id, c.cuenta, 'quiebra');
+      this.echar(c.cuenta, `${this.ficha.nombre} ha quebrado: te has quedado sin trabajo`);
+    }
+    this.almacen.retirarOfertasDe(this.ficha.id);
   }
 
   onDispose(): void {

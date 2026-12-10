@@ -18,7 +18,11 @@ export class SalaTrabajo extends SalaJuego {
     this.trabajo = t;
     this.sala = new Sala(partidaTrabajo(balance, layout, t, Math.floor(Math.random() * 1e6)), () => {}, {
       trabajo: t,
-      alPagar: (cuenta, importe) => this.almacen.moverCartera(cuenta, importe),
+      alPagar: (cuenta, importe) => {
+        this.almacen.moverCartera(cuenta, importe);
+        // Fase 5: el turno cuenta como experiencia de cocinero en el perfil de empleo.
+        if (importe > 0) this.almacen.diaTrabajado(cuenta, 'cocinero');
+      },
     });
     this.maxClients = 1;
     this.iniciar();

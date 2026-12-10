@@ -22,7 +22,7 @@ export abstract class SalaJuego extends Room {
   protected sala!: Sala;
 
   protected abstract info(): InfoLocal;
-  protected abstract rol(client: Client): 'socio' | 'cliente' | 'empleado';
+  protected abstract rol(client: Client): 'socio' | 'cliente' | 'empleado' | 'contratado';
   protected alGestion(_ok: boolean): void {}
   protected alPaso(): void {}
 

@@ -107,7 +107,7 @@ export class Api {
     this.sesion = null;
   }
 
-  yo(): Promise<Perfil & { inspirado: boolean; restaurantes: ResumenRestaurante[] }> {
+  yo(): Promise<Perfil & { inspirado: boolean; restaurantes: ResumenRestaurante[]; trabajo: (Contrato & { restauranteId: string; restaurante: string }) | null }> {
     return this.llamar('/api/yo');
   }
 
@@ -127,9 +127,47 @@ export class Api {
     return this.llamar('/api/unirse', { codigo });
   }
 
-  /** Invitaciones a socio pendientes (y "sigo conectado" para la lista de conectados). */
-  avisos(): Promise<{ invitaciones: Invitacion[] }> {
+  /** Lo pendiente: invitaciones, ofertas de trabajo, valoraciones y noticias (y "sigo conectado"). */
+  avisos(): Promise<Avisos> {
     return this.llamar('/api/avisos');
+  }
+
+  // Fase 5: empleo entre jugadores
+
+  empleo(): Promise<MiEmpleo> {
+    return this.llamar('/api/empleo');
+  }
+
+  buscarTrabajo(si: boolean): Promise<{ ok: true }> {
+    return this.llamar('/api/empleo/buscar', { si });
+  }
+
+  renunciar(): Promise<{ ok: true }> {
+    return this.llamar('/api/empleo/renunciar', {});
+  }
+
+  empleoRestaurante(id: string): Promise<EmpleoRestaurante> {
+    return this.llamar(`/api/restaurantes/${encodeURIComponent(id)}/empleo`);
+  }
+
+  ofrecer(id: string, rol: string, salario: number, a?: string): Promise<{ ok: true; oferta: Oferta }> {
+    return this.llamar(`/api/restaurantes/${encodeURIComponent(id)}/ofertas`, { rol, salario, a });
+  }
+
+  despedir(id: string, cuenta: string): Promise<{ ok: true; pagado: number }> {
+    return this.llamar(`/api/restaurantes/${encodeURIComponent(id)}/despedir`, { cuenta });
+  }
+
+  retirarOferta(id: string): Promise<{ ok: true }> {
+    return this.llamar(`/api/ofertas/${encodeURIComponent(id)}/retirar`, {});
+  }
+
+  responderOferta(id: string, aceptar: boolean): Promise<{ id?: string; nombre?: string; parcela?: number | null }> {
+    return this.llamar(`/api/ofertas/${encodeURIComponent(id)}`, { aceptar });
+  }
+
+  valorar(id: string, estrellas: number): Promise<{ ok: true }> {
+    return this.llamar(`/api/valoraciones/${encodeURIComponent(id)}`, { estrellas });
   }
 
   conectados(): Promise<{ conectados: string[] }> {
@@ -147,6 +185,33 @@ export class Api {
 
 export type Invitacion = { id: string; de: string; a: string; restauranteId: string; restaurante: string; creada: number };
 
+// Fase 5: empleo entre jugadores
+export type RolEmpleo = 'cocinero' | 'camarero' | 'ayudante' | 'friegaplatos';
+export type Oferta = { id: string; de: string; a: string | null; restauranteId: string; restaurante: string; rol: RolEmpleo; salario: number; creada: number };
+export type Valoracion = { id: string; de: string; tipo: 'empleado' | 'empleador'; objetivo: string; nombre: string; creada: number };
+export type Noticia = { id: string; a: string; texto: string; creada: number };
+export type Avisos = { invitaciones: Invitacion[]; ofertas: Oferta[]; valoraciones: Valoracion[]; noticias: Noticia[] };
+export type PerfilEmpleo = { nombre: string; conectado: boolean; valoracion: number | null; valoraciones: number; experiencia: Partial<Record<RolEmpleo, number>>; trabajaEn: string | null };
+export type Contrato = { cuenta: string; nombre: string; rol: RolEmpleo; salario: number; desde: string; dias: number };
+export type Puesto = { id: RolEmpleo; nombre: string; minimo: number };
+export type MiEmpleo = {
+  perfil: PerfilEmpleo & { buscaTrabajo: boolean };
+  trabajo: (Contrato & { restauranteId: string; restaurante: string; parcela: number | null }) | null;
+  ofertas: Oferta[];
+  tablon: (Oferta & { valoracion: number | null; valoraciones: number; parcela: number | null })[];
+  roles: Puesto[];
+  presenciaMinima: number;
+};
+export type EmpleoRestaurante = {
+  empleados: (Contrato & { dentro: boolean; perfil: PerfilEmpleo })[];
+  candidatos: PerfilEmpleo[];
+  ofertas: Oferta[];
+  empleador: { valoracion: number | null; valoraciones: number };
+  roles: Puesto[];
+  max: number;
+  presenciaMinima: number;
+};
+
 export type Perfil = { nombre: string; cartera: number; inspiradoHasta: number };
 
 /** Cartel de una parcela de la ciudad. */
@@ -160,23 +225,29 @@ export type Parcela = {
   estado: 'abierto' | 'preparando' | 'cerrando' | 'cerrado' | 'quiebra';
   decoracion: number;
   ampliado: boolean;
+  /** Fase 5: puestos anunciados en el tablón. */
+  seBusca?: RolEmpleo[];
+  empleados?: string[];
 };
 
 export type Ficha = Parcela & {
   carta: { id: string; nombre: string; precio: number; bebida: boolean }[];
   resenas: Resena[];
   margenCartera: number;
+  empleador?: { valoracion: number | null; valoraciones: number };
 };
 
 /** A qué sala de cocina se entra: tu restaurante, el de otro a comer o un turno de trabajo. */
 export type Destino =
   | { tipo: 'socio'; restauranteId: string }
   | { tipo: 'cliente'; restauranteId: string; pedido: string[] }
-  | { tipo: 'empleado'; trabajoId: string };
+  | { tipo: 'empleado'; trabajoId: string }
+  /** Fase 5: a trabajar en el restaurante de otro jugador que te ha contratado. */
+  | { tipo: 'contratado'; restauranteId: string };
 
 export type Bienvenida = {
   yo: string;
-  rol: 'socio' | 'cliente' | 'empleado';
+  rol: 'socio' | 'cliente' | 'empleado' | 'contratado';
   perfil: Perfil;
   restaurante: { id: string; nombre: string; codigo: string; socios: string[]; dueno: string };
   instantanea: Instantanea;
@@ -212,7 +283,9 @@ export class Conexion {
     const unirse =
       d.tipo === 'socio'
         ? cliente.joinOrCreate('restaurante', { restauranteId: d.restauranteId, token: sesion.token })
-        : d.tipo === 'cliente'
+        : d.tipo === 'contratado'
+          ? cliente.joinOrCreate('restaurante', { restauranteId: d.restauranteId, token: sesion.token, rol: 'contratado' })
+          : d.tipo === 'cliente'
           ? cliente.join('restaurante', { restauranteId: d.restauranteId, token: sesion.token, rol: 'cliente', pedido: d.pedido })
           : cliente.joinOrCreate('trabajo', { trabajoId: d.trabajoId, cuenta: sesion.nombre, token: sesion.token });
     return new Promise((ok, mal) => {
@@ -235,7 +308,15 @@ export class Conexion {
           sala.onLeave((code) => {
             this.sala = null;
             if (!this.saliendo) {
-              this.alSalir(code === 4001 ? 'El restaurante ha cerrado: sus dueños se han ido' : code === 4000 ? 'El servidor ha cerrado la sala' : 'Se perdió la conexión con el servidor');
+              this.alSalir(
+                code === 4001
+                  ? 'El restaurante ha cerrado: sus dueños se han ido'
+                  : code === 4002
+                    ? 'Ya no trabajas en este restaurante'
+                    : code === 4000
+                      ? 'El servidor ha cerrado la sala'
+                      : 'Se perdió la conexión con el servidor',
+              );
             }
           });
         })

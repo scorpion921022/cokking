@@ -27,7 +27,7 @@ Regla en `src/sim/Sala.ts` (intención `{ t: 'calle', fuera }`), probada en `Sal
 
 - **Invitar socio** abre un panel con el código, el enlace para copiar y la lista de jugadores conectados ahora mismo, cada uno con su botón **Invitar**.
 - El invitado ve un aviso con **Aceptar** / **Ahora no** esté donde esté (calle, cocina o vestíbulo). Al aceptar se une como socio y entra en ese restaurante.
-- El servidor guarda presencia e invitaciones **en memoria** (caducan a los 10 minutos): `GET /api/avisos`, `GET /api/conectados`, `POST /api/invitar`, `POST /api/invitaciones/:id`. Comprueba que quien invita es socio, que el invitado existe, no es ya socio y que hay hueco (4).
+- La presencia (quién está conectado) vive en memoria; las invitaciones se guardan en disco en el buzón (`buzon.json`, desde la fase 5) y caducan a las 48 horas: `GET /api/avisos`, `GET /api/conectados`, `POST /api/invitar`, `POST /api/invitaciones/:id`. Comprueba que quien invita es socio, que el invitado existe, no es ya socio y que hay hueco (4).
 
 ## La ciudad crece y dobla la esquina
 
