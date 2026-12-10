@@ -68,6 +68,11 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
 
   const before = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position.z ?? 0);
 
+  // Se mantiene la dirección pulsada hasta que el chef avance (sin GPU van pocos fotogramas por segundo).
+  const avanza = () =>
+    expect
+      .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position.z ?? 0), { timeout: 15_000 })
+      .toBeLessThan(before - 0.3);
   if (testInfo.project.name.includes('mobile')) {
     const stick = page.locator('#touch-stick');
     await expect(stick).toBeVisible();
@@ -77,18 +82,14 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.05, { steps: 6 });
-      await page.waitForTimeout(450);
+      await avanza();
       await page.mouse.up();
     }
   } else {
     await page.keyboard.down('KeyW');
-    await page.waitForTimeout(450);
+    await avanza();
     await page.keyboard.up('KeyW');
   }
-
-  await expect
-    .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position.z ?? 0))
-    .toBeLessThan(before - 0.3);
 
   const screenshot = await page.screenshot({ fullPage: true, timeout: 30_000 });
   await testInfo.attach(`${testInfo.project.name}-game`, {
