@@ -40,6 +40,8 @@ test.describe('Jugar en equipo', () => {
     await ana.locator('form[data-form=crear] input').fill('La Esquina');
     await ana.locator('form[data-form=crear] button').click();
     await expect(ana.locator('#placa-equipo')).toBeVisible();
+    // El diagnóstico se publica en el siguiente fotograma: se espera a que traiga el código.
+    await expect.poll(async () => (await diag(ana)).juego.red?.codigo ?? null).not.toBeNull();
     const codigo = (await diag(ana)).juego.red!.codigo;
     expect(codigo).toMatch(/^[A-Z0-9]{6}$/);
 
