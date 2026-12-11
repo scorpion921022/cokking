@@ -20,6 +20,9 @@ export type ResumenDia = {
   /** Fase 6: cócteles servidos y clientes del turno de noche. */
   cocteles?: number;
   clientesBar?: number;
+  /** Fase 7 (logros): platos quemados servidos y platos servidos en menos de un minuto. */
+  quemados?: number;
+  rapidos?: number;
   /** Unidades que quedaron en cocina al cerrar. */
   desperdicio: number;
   /** Unidades de stock retiradas por caducar. */
@@ -398,6 +401,8 @@ export class Partida {
       alquiler,
       electricidad,
       cocteles: r.stats.cocteles,
+      quemados: r.stats.platosQuemados,
+      rapidos: r.stats.rapidos,
       clientesBar: r.stats.clientesBar,
       desperdicio: sobrantes.length,
       caducados: caducadosUnidades,

@@ -112,6 +112,8 @@
 
       <div id="placa-equipo" class="placa-equipo" hidden>
         <span id="equipo-info"></span>
+        <button type="button" class="boton-social" data-social="logros" title="Logros y rankings">🏆</button>
+        <button type="button" class="boton-social" data-social="avisos" title="Avisos">🔔<b class="globo" hidden></b></button>
         <button id="boton-calle" type="button" title="Salir por la puerta a la calle">🏙️ Calle</button>
         <button id="boton-invitar" type="button">Invitar socio</button>
         <button id="boton-salir-equipo" type="button" class="secundario">Salir</button>
@@ -137,6 +139,21 @@
           <button id="empleo-cerrar" type="button" class="boton-texto">Cerrar <kbd>Esc</kbd></button>
         </div>
       </section>
+      <!-- Fase 7: logros, rankings semanales y bandeja de avisos -->
+      <section id="pantalla-social" class="pantalla" hidden>
+        <div class="tarjeta equipo social" role="dialog" aria-labelledby="social-titulo">
+          <p class="sobretitulo">Fogones Online</p>
+          <h2 id="social-titulo">Logros</h2>
+          <nav class="panel-pestanas social-pestanas">
+            <button type="button" data-pestana="logros">🏆 Logros</button>
+            <button type="button" data-pestana="rankings">📊 Rankings</button>
+            <button type="button" data-pestana="avisos">🔔 Avisos</button>
+          </nav>
+          <div id="social-cuerpo"></div>
+          <p id="social-error" class="equipo-error" role="alert" hidden></p>
+          <button id="social-cerrar" type="button" class="boton-texto">Cerrar <kbd>Esc</kbd></button>
+        </div>
+      </section>
       <div id="aviso-red" class="aviso-red" hidden>Se ha cortado la conexión. Reconectando…</div>
 
       <!-- Fase 4: la ciudad -->
@@ -148,6 +165,8 @@
         </div>
         <button id="ciudad-mapa" type="button" class="boton-gestion">Mapa <kbd>M</kbd></button>
         <button id="ciudad-empleo" type="button" class="boton-gestion boton-empleo">💼 Empleo</button>
+        <button type="button" class="boton-gestion boton-social" data-social="logros" title="Logros y rankings">🏆</button>
+        <button type="button" class="boton-gestion boton-social" data-social="avisos" title="Avisos">🔔<b class="globo" hidden></b></button>
         <button id="ciudad-local" type="button" class="placa ciudad-local" title="Ir a la puerta de tu restaurante" hidden></button>
         <button id="ciudad-salir" type="button" class="boton-gestion secundario">Salir</button>
       </section>

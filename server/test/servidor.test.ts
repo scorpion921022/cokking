@@ -173,7 +173,13 @@ describe('Servidor – ciudad compartida (fase 4)', () => {
     expect((await post(`/api/restaurantes/${r.id}/reabrir`, {}, hugo)).datos.error).toMatch(/cartera/);
     almacen.moverCartera('Hugo', CIUDAD.reapertura.aporte + 5);
     const re = await post(`/api/restaurantes/${r.id}/reabrir`, {}, hugo);
-    expect(re.datos).toMatchObject({ ok: true, cartera: 5 });
+    // Reabrir da el logro «Ave fénix», que se paga a la cartera y llega como aviso dorado.
+    expect(re.datos).toMatchObject({ ok: true, cartera: 5 + 40 });
+    const logros = (await get('/api/logros', hugo)).logros as { id: string; conseguido: number | null }[];
+    expect(logros.find((l) => l.id === 'aveFenix')!.conseguido).toBeGreaterThan(0);
+    expect(logros.find((l) => l.id === 'coctelero')!.conseguido).toBeNull();
+    const avisos = (await get('/api/avisos', hugo)).noticias as { texto: string; nivel: string }[];
+    expect(avisos).toContainEqual(expect.objectContaining({ nivel: 'logro', texto: expect.stringContaining('Ave fénix') }));
     expect(cargarPartida(almacen.restaurante(String(r.id))!.partida).estado).toMatchObject({ quebrado: false, dia: 1, caja: CIUDAD.reapertura.aporte });
   });
 });
@@ -224,7 +230,11 @@ describe('Servidor – economía entre jugadores (fase 5)', () => {
     expect((await post(`/api/ofertas/${ofertas[0].id}`, { aceptar: true }, pepe)).datos).toMatchObject({ id, nombre: 'El Fogón' });
     expect(almacen.restaurante(id)!.empleados).toEqual([expect.objectContaining({ cuenta: 'Pepe', rol: 'cocinero', salario: 40 })]);
     expect((await get('/api/empleo', pepe)).trabajo).toMatchObject({ restauranteId: id, rol: 'cocinero' });
-    expect((await get('/api/avisos', dueno)).noticias).toEqual([expect.objectContaining({ texto: expect.stringContaining('Pepe trabaja ahora') })]);
+    // Contratar al primer empleado da el logro «Jefe» (fase 7).
+    expect((await get('/api/avisos', dueno)).noticias).toEqual([
+      expect.objectContaining({ texto: expect.stringContaining('Pepe trabaja ahora') }),
+      expect.objectContaining({ nivel: 'logro', texto: expect.stringContaining('Jefe') }),
+    ]);
     // Un trabajo a la vez; Lola coge el anuncio del tablón.
     const anuncio = (empleoLola.tablon as { id: string }[])[0];
     expect((await post(`/api/ofertas/${anuncio.id}`, { aceptar: true }, pepe)).datos.error).toMatch(/Ya trabajas/);

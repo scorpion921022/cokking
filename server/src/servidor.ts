@@ -3,6 +3,7 @@ import { Server, WebSocketTransport, matchMaker } from 'colyseus';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { Almacen, ErrorJuego, MAX_SOCIOS, type FichaRestaurante } from './Almacen';
 import { EMPLEO, NOMBRE_ROL } from '../../client/src/sim/Empleo';
+import { calcularRankings } from '../../client/src/sim/Rankings';
 import { CIUDAD, cargarPartida, partidaNueva } from './juego';
 import { fichaPublica } from './publico';
 import { SalaCiudad } from './SalaCiudad';
@@ -123,6 +124,7 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
         p.reabrir(aporte, reputacion);
         f.partida = p.serializar();
         almacen.guardar(f);
+        almacen.contar(cuenta!, (c) => ({ ...c, reaperturas: (c.reaperturas ?? 0) + 1 }));
         return { ok: true, cartera: almacen.perfil(cuenta!).cartera };
       }),
     );
@@ -140,6 +142,24 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
         almacen.visto(cuenta!);
         return almacen.avisosDe(cuenta!);
       }),
+    );
+    // Fase 7: logros de la cuenta con su progreso.
+    app.get(
+      '/api/logros',
+      ruta((_req, cuenta) => ({ logros: almacen.logrosDe(cuenta!) })),
+    );
+    // Fase 7: rankings semanales de la ciudad.
+    app.get(
+      '/api/rankings',
+      ruta(() =>
+        calcularRankings(
+          almacen.todos().map((f) => {
+            const p = cargarPartida(f.partida);
+            return { id: f.id, nombre: f.nombre, reputacion: p.reputacion, quebrado: !!p.estado.quebrado, historial: f.historial ?? [] };
+          }),
+          Date.now(),
+        ),
+      ),
     );
     app.get(
       '/api/conectados',

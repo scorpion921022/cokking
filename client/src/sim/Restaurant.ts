@@ -1,6 +1,7 @@
 import { posicionMesa, type Colocacion } from './Colocacion';
 import type { Inventario } from './Inventario';
 import { Plantilla } from './Personal';
+import { LOGROS } from './Logros';
 import { costeBotella, licuadoAguado, motivoNoListo, nombreBotella, nuevaCopa, penalizacionCoctel, recetaDelCoctel } from './Bar';
 import {
   ESTADOS_COCINADOS,
@@ -92,6 +93,8 @@ export type Estadisticas = {
   clientesBar: number;
   /** Fase 6: ventas + propinas del turno de noche. */
   ventasBar: number;
+  /** Fase 7: platos servidos en menos de `segundosRapido` desde que se tomó nota. */
+  rapidos: number;
 };
 
 const COLORES_CAMISA = [0x3f7fbf, 0xc44d58, 0x5a9e6f, 0xe0a13a, 0x8a5bb5, 0x2f9c9c, 0xd16b9e, 0x6b6b6b];
@@ -109,7 +112,7 @@ export class Restaurant {
   readonly tiposCliente: TipoCliente[];
   /** Reseñas de hoy. */
   readonly resenas: Resena[] = [];
-  readonly stats: Estadisticas = { atendidos: 0, perdidos: 0, ventas: 0, propinas: 0, platosQuemados: 0, incendios: 0, costeBebidas: 0, cocteles: 0, clientesBar: 0, ventasBar: 0 };
+  readonly stats: Estadisticas = { atendidos: 0, perdidos: 0, ventas: 0, propinas: 0, platosQuemados: 0, incendios: 0, costeBebidas: 0, cocteles: 0, clientesBar: 0, ventasBar: 0, rapidos: 0 };
   readonly mesas: Mesa[] = [];
   readonly plantilla: Plantilla;
   readonly jugador: Actor = { mano: null };
@@ -830,6 +833,7 @@ export class Restaurant {
         const quemado = platoQuemado(mano);
         cliente.servidos.push({ recetaId: receta.id, calidad, quemado });
         if (quemado) this.stats.platosQuemados += 1;
+        if (this.tiempo - cliente.pedidoEn < LOGROS.segundosRapido) this.stats.rapidos += 1;
         mesa.platos.push(mano);
         this.enMano = null;
         this.emitir({ tipo: 'servido', clienteId: cliente.id, calidad });

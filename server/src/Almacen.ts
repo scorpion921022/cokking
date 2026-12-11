@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { DiaHistorial } from '../../client/src/sim/Rankings';
+import { listaLogros, nuevosLogros, type Conseguidos, type Contadores, type DefLogro } from '../../client/src/sim/Logros';
 import { EMPLEO, NOMBRE_ROL, estrellasValidas, media, motivoOferta, type Contrato, type RolJugador } from '../../client/src/sim/Empleo';
 
 /**
@@ -23,6 +25,11 @@ export type Cuenta = {
   experiencia?: Partial<Record<RolJugador, number>>;
   /** Valoraciones recibidas como empleado (1–5). */
   valoracionesEmpleado?: number[];
+  /** Fase 7: contadores de los logros y logros conseguidos (id → fecha). */
+  contadores?: Contadores;
+  logros?: Conseguidos;
+  /** Restaurantes de otros jugadores donde ha comido (para «Buen vecino»). */
+  visitados?: string[];
 };
 
 /** Datos públicos y dinero de una cuenta. */
@@ -44,6 +51,8 @@ export type FichaRestaurante = {
   empleados?: Contrato[];
   /** Valoraciones recibidas como empleador (1–5). */
   valoracionesEmpleador?: number[];
+  /** Fase 7: cierres de día recientes para los rankings semanales. */
+  historial?: DiaHistorial[];
 };
 
 export const MAX_SOCIOS = 4;
@@ -55,7 +64,8 @@ export type Oferta = { id: string; de: string; a: string | null; restauranteId: 
 /** Valoración pendiente al terminar una relación de trabajo (GDD sección 8). */
 export type Valoracion = { id: string; de: string; tipo: 'empleado' | 'empleador'; objetivo: string; nombre: string; creada: number };
 /** Aviso de una sola vez (te han despedido, has cobrado…). */
-export type Noticia = { id: string; a: string; texto: string; creada: number };
+export type NivelAviso = 'urgente' | 'info' | 'logro';
+export type Noticia = { id: string; a: string; texto: string; creada: number; nivel?: NivelAviso };
 type Buzon = { invitaciones: Invitacion[]; ofertas: Oferta[]; valoraciones: Valoracion[]; noticias: Noticia[] };
 
 /** Perfil de empleo que ve quien contrata. */
@@ -258,9 +268,44 @@ export class Almacen {
   }
 
   /** Deja un aviso de una sola vez a una cuenta. */
-  avisar(a: string, texto: string): void {
-    this.buzon.noticias.push({ id: randomUUID().slice(0, 8), a, texto, creada: Date.now() });
+  avisar(a: string, texto: string, nivel: NivelAviso = 'info'): void {
+    this.buzon.noticias.push({ id: randomUUID().slice(0, 8), a, texto, creada: Date.now(), nivel });
     this.guardarBuzon();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fase 7: logros (GDD 14)
+
+  /** Cambia los contadores de una cuenta y paga los logros que se consigan con ello. */
+  contar(cuenta: string, cambio: (c: Contadores) => Contadores): DefLogro[] {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c) return [];
+    c.contadores = cambio({ ...c.contadores });
+    const nuevos = nuevosLogros(c.contadores, c.logros ?? {});
+    const ahora = Date.now();
+    c.logros = { ...c.logros };
+    for (const l of nuevos) {
+      c.logros[l.id] = ahora;
+      c.cartera = (c.cartera ?? this.carteraInicial) + l.recompensa;
+    }
+    this.escribir('cuentas.json', this.cuentas);
+    for (const l of nuevos) this.avisar(c.nombre, `${l.icono} Logro: ${l.nombre} (+${l.recompensa} € a tu cartera)`, 'logro');
+    return nuevos;
+  }
+
+  /** Logros de una cuenta con su progreso. */
+  logrosDe(cuenta: string): ReturnType<typeof listaLogros> {
+    const c = this.cuentas[clave(cuenta)];
+    return listaLogros(c?.contadores ?? {}, c?.logros ?? {});
+  }
+
+  /** Ha comido en un restaurante de otro jugador. */
+  visita(cuenta: string, restauranteId: string): void {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c) return;
+    c.visitados = [...new Set([...(c.visitados ?? []), restauranteId])].slice(-200);
+    const n = c.visitados.length;
+    this.contar(cuenta, (x) => ({ ...x, restaurantesVisitados: n }));
   }
 
   /** Todo lo pendiente de una cuenta. Las noticias se entregan una sola vez. */
@@ -460,7 +505,10 @@ export class Almacen {
       this.escribir('cuentas.json', this.cuentas);
     }
     this.guardarBuzon();
-    for (const s of r.socios) this.avisar(s, `${nombre} trabaja ahora en ${r.nombre} de ${NOMBRE_ROL[o.rol].toLowerCase()} (${o.salario} €/día)`);
+    for (const s of r.socios) {
+      this.avisar(s, `${nombre} trabaja ahora en ${r.nombre} de ${NOMBRE_ROL[o.rol].toLowerCase()} (${o.salario} €/día)`);
+      this.contar(s, (x) => ({ ...x, contratados: (x.contratados ?? 0) + 1 }));
+    }
     return r;
   }
 
@@ -478,8 +526,8 @@ export class Almacen {
       { id: randomUUID().slice(0, 8), de: valorador, tipo: 'empleado', objetivo: contrato.cuenta, nombre: contrato.nombre, creada: ahora },
     );
     this.guardarBuzon();
-    if (motivo === 'despido') this.avisar(contrato.cuenta, `Te han despedido de ${r.nombre}`);
-    else if (motivo === 'quiebra') this.avisar(contrato.cuenta, `${r.nombre} ha quebrado: te has quedado sin trabajo`);
+    if (motivo === 'despido') this.avisar(contrato.cuenta, `Te han despedido de ${r.nombre}`, 'urgente');
+    else if (motivo === 'quiebra') this.avisar(contrato.cuenta, `${r.nombre} ha quebrado: te has quedado sin trabajo`, 'urgente');
     else for (const s of r.socios) this.avisar(s, `${contrato.nombre} ha dejado su trabajo en ${r.nombre}`);
     return contrato;
   }
@@ -517,6 +565,7 @@ export class Almacen {
       if (c) {
         c.valoracionesEmpleado = [...(c.valoracionesEmpleado ?? []), estrellas].slice(-50);
         this.escribir('cuentas.json', this.cuentas);
+        if (estrellas === 5) this.contar(c.nombre, (x) => ({ ...x, valoracionesExcelentes: (x.valoracionesExcelentes ?? 0) + 1 }));
       }
     }
   }

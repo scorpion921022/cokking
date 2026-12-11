@@ -1,0 +1,16 @@
+{
+  "logros": [
+    { "id": "primerServicio", "nombre": "Primer servicio", "icono": "🍽️", "descripcion": "Servir tu primer plato", "contador": "atendidos", "minimo": 1, "recompensa": 10 },
+    { "id": "sinQuemar", "nombre": "Sin quemar nada", "icono": "🔥", "descripcion": "Un día completo sin platos quemados (con al menos 3 clientes)", "contador": "diasSinQuemar", "minimo": 1, "recompensa": 20 },
+    { "id": "relampago", "nombre": "Relámpago", "icono": "⚡", "descripcion": "Servir 10 platos en un día en menos de 1 minuto cada uno", "contador": "mejorRapidosDia", "minimo": 10, "recompensa": 30 },
+    { "id": "jefe", "nombre": "Jefe", "icono": "🧑‍🍳", "descripcion": "Contratar a tu primer empleado", "contador": "contratados", "minimo": 1, "recompensa": 15 },
+    { "id": "cincoEstrellas", "nombre": "Cinco estrellas", "icono": "⭐", "descripcion": "Recibir 10 reseñas de 5★ seguidas", "contador": "mejorRachaCinco", "minimo": 10, "recompensa": 60 },
+    { "id": "coctelero", "nombre": "Coctelero", "icono": "🍸", "descripcion": "Preparar 100 cócteles", "contador": "cocteles", "minimo": 100, "recompensa": 80 },
+    { "id": "aveFenix", "nombre": "Ave fénix", "icono": "🐦‍🔥", "descripcion": "Reabrir tras una quiebra", "contador": "reaperturas", "minimo": 1, "recompensa": 40 },
+    { "id": "imperio", "nombre": "Imperio", "icono": "🏛️", "descripcion": "Llegar al local más grande", "contador": "localGrande", "minimo": 1, "recompensa": 100 },
+    { "id": "buenVecino", "nombre": "Buen vecino", "icono": "🏘️", "descripcion": "Comer en 10 restaurantes de otros jugadores", "contador": "restaurantesVisitados", "minimo": 10, "recompensa": 50 },
+    { "id": "empleadoDelMes", "nombre": "Empleado del mes", "icono": "🏅", "descripcion": "Recibir 5 valoraciones excelentes (5★) como empleado", "contador": "valoracionesExcelentes", "minimo": 5, "recompensa": 50 }
+  ],
+  "minimoClientesSinQuemar": 3,
+  "segundosRapido": 60
+}

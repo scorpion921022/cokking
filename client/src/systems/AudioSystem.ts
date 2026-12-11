@@ -16,12 +16,21 @@ export type Sonido =
   | 'monedas'
   | 'enfado'
   | 'error'
-  | 'campana';
+  | 'campana'
+  // Fase 7: avisos urgentes, logros y el bar
+  | 'alerta'
+  | 'logro'
+  | 'hielo'
+  | 'botella'
+  | 'agitar'
+  | 'licuadora';
 
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private maestro: GainNode | null = null;
   private ultimoCorte = 0;
+  private ultimaAlerta = -10;
+  private ultimoAgitado = 0;
   silenciado = false;
 
   constructor() {
@@ -98,6 +107,32 @@ export class AudioSystem {
         break;
       case 'campana':
         this.tono('sine', 1760, 1700, 0.5, 0.08, t);
+        break;
+      case 'alerta':
+        // Muchos urgentes seguidos (fuego + aviso) suenan una sola vez.
+        if (t - this.ultimaAlerta < 1.5) return;
+        this.ultimaAlerta = t;
+        this.tono('square', 988, 988, 0.12, 0.05, t);
+        this.tono('square', 740, 740, 0.16, 0.05, t + 0.14);
+        break;
+      case 'logro':
+        [523, 659, 784, 1046].forEach((f, i) => this.tono('triangle', f, f, i === 3 ? 0.4 : 0.14, 0.08, t + i * 0.1));
+        break;
+      case 'hielo':
+        for (let i = 0; i < 3; i += 1) this.tono('sine', (2600 + i * 300) * v, 1800 * v, 0.05, 0.04, t + i * 0.05);
+        break;
+      case 'botella':
+        this.ruido(0.25, 700 * v, 0.06, t);
+        this.tono('sine', 300 * v, 520 * v, 0.25, 0.03, t);
+        break;
+      case 'agitar':
+        if (t - this.ultimoAgitado < 0.18) return;
+        this.ultimoAgitado = t;
+        this.ruido(0.09, 3200 * v, 0.07, t);
+        break;
+      case 'licuadora':
+        this.tono('sawtooth', 110, 150, 1.2, 0.025, t);
+        this.ruido(1.2, 500, 0.03, t);
         break;
     }
   }

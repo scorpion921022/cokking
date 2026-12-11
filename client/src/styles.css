@@ -2412,3 +2412,196 @@ body:has(.pantalla:not([hidden])) #pista-ciudad {
   border-radius: 2px;
   box-shadow: 0 0 3px #000;
 }
+
+/* ---------------------------------------------------------------------------
+   Fase 7: logros, rankings y bandeja de avisos */
+
+.boton-social {
+  position: relative;
+}
+
+.placa-equipo .boton-social {
+  padding: 5px 9px;
+  background: #fff3dc;
+  color: var(--tinta);
+}
+
+.globo {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #d63a3a;
+  color: #fff;
+  font-size: 0.68rem;
+  line-height: 17px;
+  text-align: center;
+}
+
+.globo[hidden] {
+  display: none;
+}
+
+.tarjeta.social {
+  width: min(640px, 100%);
+  max-height: min(88vh, 760px);
+  display: flex;
+  flex-direction: column;
+}
+
+.social-pestanas {
+  margin: 4px 0 10px;
+  align-self: flex-start;
+}
+
+#social-cuerpo {
+  overflow-y: auto;
+  min-height: 120px;
+  padding-right: 4px;
+}
+
+.social-nota,
+.social-cargando {
+  margin: 0 0 10px;
+  color: #6b625a;
+  font-size: 0.85rem;
+}
+
+.lista-logros,
+.lista-avisos,
+.ranking ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.logro {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--crema);
+  opacity: 0.85;
+}
+
+.logro.hecho {
+  background: linear-gradient(90deg, #fff1c7, #ffe49a);
+  opacity: 1;
+}
+
+.logro-icono {
+  font-size: 1.6rem;
+  text-align: center;
+  filter: grayscale(1);
+}
+
+.logro.hecho .logro-icono {
+  filter: none;
+}
+
+.logro p {
+  margin: 1px 0 3px;
+  font-size: 0.82rem;
+}
+
+.logro small {
+  font-size: 0.75rem;
+  color: #6b625a;
+}
+
+.logro-barra {
+  display: inline-block;
+  width: 110px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 99px;
+  background: #e2d6c0;
+  vertical-align: middle;
+  overflow: hidden;
+}
+
+.logro-barra i {
+  display: block;
+  height: 100%;
+  background: var(--acento);
+}
+
+.logro-premio {
+  font-weight: 800;
+  color: #9a6b00;
+}
+
+.rankings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.ranking {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--crema);
+}
+
+.ranking h3 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+}
+
+.ranking li {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 0.85rem;
+}
+
+.ranking li.mio {
+  font-weight: 800;
+  color: var(--acento);
+}
+
+.ranking li.vacio {
+  display: block;
+  color: #8a8178;
+}
+
+.aviso-guardado {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  padding: 7px 10px;
+  border-left: 4px solid #4d8fd6;
+  border-radius: 8px;
+  background: var(--crema);
+  font-size: 0.86rem;
+}
+
+.aviso-guardado.aviso-urgente {
+  border-color: #d63a3a;
+}
+
+.aviso-guardado.aviso-logro {
+  border-color: var(--oro);
+}
+
+.aviso-guardado.nuevo span {
+  font-weight: 800;
+}
+
+.aviso-guardado small {
+  flex: none;
+  color: #8a8178;
+}
+
+/* GDD 14: los informativos, en azul */
+.aviso-info {
+  background: #dcebfb;
+}

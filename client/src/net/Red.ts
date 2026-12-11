@@ -132,6 +132,16 @@ export class Api {
     return this.llamar('/api/avisos');
   }
 
+  // Fase 7: logros y rankings
+
+  logros(): Promise<{ logros: Logro[] }> {
+    return this.llamar('/api/logros');
+  }
+
+  rankings(): Promise<Rankings> {
+    return this.llamar('/api/rankings');
+  }
+
   // Fase 5: empleo entre jugadores
 
   empleo(): Promise<MiEmpleo> {
@@ -189,7 +199,11 @@ export type Invitacion = { id: string; de: string; a: string; restauranteId: str
 export type RolEmpleo = 'cocinero' | 'camarero' | 'ayudante' | 'friegaplatos' | 'bartender';
 export type Oferta = { id: string; de: string; a: string | null; restauranteId: string; restaurante: string; rol: RolEmpleo; salario: number; creada: number };
 export type Valoracion = { id: string; de: string; tipo: 'empleado' | 'empleador'; objetivo: string; nombre: string; creada: number };
-export type Noticia = { id: string; a: string; texto: string; creada: number };
+export type Noticia = { id: string; a: string; texto: string; creada: number; nivel?: 'urgente' | 'info' | 'logro' };
+// Fase 7: logros y rankings
+export type Logro = { id: string; nombre: string; icono: string; descripcion: string; minimo: number; recompensa: number; conseguido: number | null; progreso: number };
+export type PuestoRanking = { id: string; nombre: string; valor: number };
+export type Rankings = { desde: number; hasta: number; reputacion: PuestoRanking[]; ingresos: PuestoRanking[]; clientes: PuestoRanking[] };
 export type Avisos = { invitaciones: Invitacion[]; ofertas: Oferta[]; valoraciones: Valoracion[]; noticias: Noticia[] };
 export type PerfilEmpleo = { nombre: string; conectado: boolean; valoracion: number | null; valoraciones: number; experiencia: Partial<Record<RolEmpleo, number>>; trabajaEn: string | null };
 export type Contrato = { cuenta: string; nombre: string; rol: RolEmpleo; salario: number; desde: string; dias: number };

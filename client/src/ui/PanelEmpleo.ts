@@ -12,7 +12,7 @@ import { escapar } from './Vestibulo';
  */
 export type ServiciosEmpleo = {
   api: Api;
-  avisar: (texto: string, tipo: 'info' | 'urgente' | 'logro') => void;
+  avisar: (texto: string, tipo: 'info' | 'urgente' | 'logro', guardar?: boolean) => void;
   sonar: (sonido: 'campana' | 'monedas') => void;
   bloquear: (si: boolean) => void;
   /** Ir a trabajar al restaurante que te ha contratado. */
@@ -192,7 +192,8 @@ export class PanelEmpleo {
     const caja = this.el('#invitaciones');
     let cambio = false;
     for (const n of a.noticias) {
-      this.s.avisar(n.texto, /despedido|quebrado/i.test(n.texto) ? 'urgente' : 'logro');
+      // Lo que llega del servidor queda siempre en la bandeja.
+      this.s.avisar(n.texto, n.nivel ?? (/despedido|quebrado/i.test(n.texto) ? 'urgente' : 'logro'), true);
       if (/cobrado/i.test(n.texto)) this.s.sonar('monedas');
       cambio = true;
     }

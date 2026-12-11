@@ -32,6 +32,7 @@ interface ThreeGameDiagnostics {
     jornada: string;
     reputacion: number;
     panel: string | null;
+    social?: string | null;
     stock: Record<string, number>;
     menu: { recetaId: string; precio: number }[];
     resumen: { dia: number; beneficio: number; cajaFinal: number; quiebra: boolean } | null;
@@ -93,6 +94,7 @@ interface ThreeGameTestHooks {
   crearCliente?(recetas: string | string[], tipo?: string): { id: number; mesaId: string | null };
   /** Solo pruebas: termina el servicio y la gracia y muestra el cierre. */
   terminarDia?(): void;
+  avisar?(texto: string, tipo: "urgente" | "info" | "logro", guardar?: boolean): void;
   pantalla?(x: number, z: number): { x: number; y: number };
   /** Solo pruebas: avanza la simulación sin esperar tiempo real. */
   avanzar?(segundos: number): void;

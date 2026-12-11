@@ -2,6 +2,9 @@ import type { Client } from 'colyseus';
 import type { FichaRestaurante } from './Almacen';
 import { CIUDAD, cargarPartida, Sala } from './juego';
 import { EMPLEO, type Contrato } from '../../client/src/sim/Empleo';
+import { sumarDia } from '../../client/src/sim/Logros';
+import { anotarDia } from '../../client/src/sim/Rankings';
+import type { ResumenDia } from '../../client/src/sim/Partida';
 import { RECONEXION, SalaJuego, type Auth, type InfoLocal } from './SalaJuego';
 
 type Opciones = { restauranteId: string; token: string; rol?: 'cliente' | 'contratado'; pedido?: string[] };
@@ -26,8 +29,12 @@ export class SalaRestaurante extends SalaJuego {
     const ficha = this.almacen.restaurante(opciones.restauranteId);
     if (!ficha) throw new Error('Restaurante desconocido');
     this.ficha = ficha;
-    this.sala = new Sala(cargarPartida(ficha.partida), (resumen) => this.alCerrar(resumen.quiebra), {
-      alPagar: (cuenta, importe) => this.almacen.moverCartera(cuenta, importe),
+    this.sala = new Sala(cargarPartida(ficha.partida), (resumen) => this.alCerrar(resumen), {
+      alPagar: (cuenta, importe) => {
+        this.almacen.moverCartera(cuenta, importe);
+        // Un cliente jugador pagó su comida: cuenta para «Buen vecino».
+        if (importe < 0) this.almacen.visita(cuenta, this.ficha.id);
+      },
       alInspirar: (cuenta) => this.almacen.inspirar(cuenta, CIUDAD.inspiracion.minutos),
       // Fase 5: sueldos de los jugadores contratados, de la caja a su cartera.
       contratos: () => this.almacen.restaurante(this.ficha.id)?.empleados ?? [],
@@ -128,15 +135,30 @@ export class SalaRestaurante extends SalaJuego {
   }
 
   /** Al cerrar el día: si el restaurante quiebra, todos los empleados quedan despedidos (GDD 13). */
-  private alCerrar(quiebra: boolean): void {
-    this.guardar(true);
-    if (!quiebra) return;
+  private alCerrar(resumen: ResumenDia): void {
     const ficha = this.almacen.restaurante(this.ficha.id);
+    if (ficha) ficha.historial = anotarDia(ficha.historial, { t: Date.now(), ingresos: resumen.ventas + resumen.propinas, clientes: resumen.atendidos });
+    this.guardar(true);
+    this.contarLogros(resumen);
+    if (!resumen.quiebra) return;
     for (const c of [...(ficha?.empleados ?? [])]) {
       this.almacen.terminarContrato(this.ficha.id, c.cuenta, 'quiebra');
       this.echar(c.cuenta, `${this.ficha.nombre} ha quebrado: te has quedado sin trabajo`);
     }
     this.almacen.retirarOfertasDe(this.ficha.id);
+  }
+
+  /** Fase 7: el día cuenta para los logros de quien estuvo cocinando (socios y contratados). */
+  private contarLogros(resumen: ResumenDia): void {
+    const p = this.sala.partida;
+    const ficha = this.almacen.restaurante(this.ficha.id);
+    const hechos = {
+      resumen,
+      localGrande: p.siguienteLocal === null,
+      plantilla: p.estado.personal.length + (ficha?.empleados?.length ?? 0),
+    };
+    const cuentas = new Set([...this.sala.jugadores.values()].map((j) => j.cuenta.toLowerCase()));
+    for (const cuenta of cuentas) this.almacen.contar(cuenta, (c) => sumarDia(c, hechos));
   }
 
   onDispose(): void {

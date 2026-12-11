@@ -14,7 +14,7 @@ import { licuadoAguado, puntoAgitado } from '../sim/Bar';
 import { CLAVE_GUARDADO, Partida } from '../sim/Partida';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Balance, Estacion, EventoJuego, Layout, Objeto, Proceso } from '../sim/types';
-import { AudioSystem } from '../systems/AudioSystem';
+import { AudioSystem, type Sonido } from '../systems/AudioSystem';
 import { CameraRig } from '../systems/CameraRig';
 import { DebugTools, type DebugTuning } from '../systems/DebugTools';
 import { Hud, chipsReceta, estrellas, nombreSitio } from '../ui/Hud';
@@ -22,6 +22,7 @@ import { PanelGestion } from '../ui/PanelGestion';
 import { WorldOverlay, barra, colorPaciencia, medidorAgitado } from '../ui/WorldOverlay';
 import { Api, Conexion, type Bienvenida, type Destino, type RespuestaGestion } from '../net/Red';
 import { CIUDAD } from '../sim/Ciudad';
+import { PanelSocial } from '../ui/PanelSocial';
 import { PanelEmpleo, nombreRol } from '../ui/PanelEmpleo';
 import { ModoCiudad } from './ModoCiudad';
 import { aplicarJornada, aplicarPartida } from '../sim/Espejo';
@@ -93,6 +94,7 @@ export class Game {
   private readonly ciudad: ModoCiudad;
   /** Fase 5: tablón de empleo, ofertas y contratar jugadores. */
   private readonly empleo: PanelEmpleo;
+  private readonly social: PanelSocial;
   /** Dónde se vuelve a la calle al salir de un local (si se entró desde la ciudad). */
   private regreso: { x: number; z: number } | null = null;
   private saliendo = false;
@@ -207,7 +209,7 @@ export class Game {
     });
     this.empleo = new PanelEmpleo({
       api: this.api,
-      avisar: (t, tipo) => this.hud.avisar(t, tipo),
+      avisar: (t, tipo, guardar) => this.hud.avisar(t, tipo, guardar),
       sonar: (x) => this.audio.tocar(x),
       bloquear: (si) => {
         if (si) this.input.soltarTodo();
@@ -219,6 +221,21 @@ export class Game {
       pestanaAbierta: () => this.panel.abierto && this.panel.pestanaActual === 'jugadores',
     });
     this.el('#ciudad-empleo').addEventListener('click', () => void this.empleo.abrir());
+    this.social = new PanelSocial({
+      api: this.api,
+      bandeja: this.hud.bandeja,
+      bloquear: (si) => {
+        if (si) this.input.soltarTodo();
+        this.input.bloqueado = si;
+        if (!si) this.canvas.focus();
+      },
+      mios: () => (this.red?.rol === 'socio' ? [this.red.restaurante.id] : []),
+    });
+    // Urgentes con sonido de alarma y logros con fanfarria (GDD 14).
+    this.hud.alAvisar = (tipo) => {
+      if (tipo === 'urgente') this.audio.tocar('alerta');
+      else if (tipo === 'logro') this.audio.tocar('logro');
+    };
     this.instalarEquipo();
     this.instalarInvitaciones();
     this.instalarVisita();
@@ -1311,6 +1328,13 @@ export class Game {
     }
   }
 
+  /** Fase 7: en el bar, echar hielo o una botella y encender la licuadora suenan distinto. */
+  private sonidoSoltar(o: Objeto): Sonido {
+    if (o.clase !== 'coctel') return 'soltar';
+    if (this.sim.enMano === o) return o.pasos.at(-1) === 'hielo' ? 'hielo' : 'botella';
+    return this.sim.estaciones.some((x) => x.tipo === 'licuadora' && x.objeto === o) ? 'licuadora' : 'soltar';
+  }
+
   private alEvento(e: EventoJuego): void {
     switch (e.tipo) {
       case 'coger':
@@ -1318,7 +1342,7 @@ export class Game {
         this.chef.golpe();
         break;
       case 'soltar':
-        this.audio.tocar('soltar');
+        this.audio.tocar(this.sonidoSoltar(e.objeto));
         this.chef.golpe();
         break;
       case 'emplatar':
@@ -1326,7 +1350,7 @@ export class Game {
         this.chef.golpe();
         break;
       case 'cortando':
-        this.audio.tocar('cortar');
+        this.audio.tocar(this.objetivoId && this.sim.estacion(this.objetivoId)?.tipo === 'coctelera' ? 'agitar' : 'cortar');
         break;
       case 'cortado':
         this.audio.tocar('cortado');
@@ -1947,6 +1971,7 @@ export class Game {
         (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
       },
       terminarDia: () => this.terminarDia(),
+      avisar: (texto: string, tipo: 'urgente' | 'info' | 'logro', guardar?: boolean) => this.hud.avisar(texto, tipo, guardar),
       ciudadIr: (id: string) => this.ciudad.teleport(id),
       /** Pone al chef justo dentro de la puerta del local (para salir andando a la calle). */
       aLaPuerta: () => {
@@ -2073,6 +2098,7 @@ export class Game {
         jornada: this.sim.fase,
         reputacion: this.partida.reputacion,
         panel: this.panel.abierto ? this.panel.pestanaActual : null,
+        social: this.social?.abierto ? this.social.pestana : null,
         stock: Object.fromEntries(
           this.partida.estado.inventario.reduce((m, l) => m.set(l.tipo, (m.get(l.tipo) ?? 0) + l.cantidad), new Map<string, number>()),
         ),

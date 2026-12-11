@@ -2,6 +2,7 @@ import { NOMBRE_BEBIDA, NOMBRE_INGREDIENTE, nombreBotellaItem, nombreObjeto } fr
 import type { Partida, ResumenDia } from '../sim/Partida';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Cliente, Estacion, Receta, TipoIngrediente } from '../sim/types';
+import { Bandeja } from './Bandeja';
 import { barra, colorPaciencia } from './WorldOverlay';
 
 export const COLOR_INGREDIENTE: Record<TipoIngrediente, string> = {
@@ -239,7 +240,18 @@ export class Hud {
       <div class="ticket-cuerpo">${cuerpo}</div>${pac}</article>`;
   }
 
-  avisar(texto: string, tipo: Aviso = 'info'): void {
+  /** Fase 7: bandeja (campana) con los avisos importantes. */
+  readonly bandeja = new Bandeja(!new URLSearchParams(window.location.search).has('pruebas'));
+  /** Se llama con cada aviso (el juego pone el sonido de los urgentes y los logros). */
+  alAvisar: ((tipo: Aviso) => void) | null = null;
+
+  /**
+   * Aviso emergente. Los urgentes (o con `guardar`, como lo que llega del
+   * servidor: logros, ofertas, despidos…) quedan además en la bandeja.
+   */
+  avisar(texto: string, tipo: Aviso = 'info', guardar = tipo === 'urgente'): void {
+    if (guardar) this.bandeja.anotar(texto, tipo);
+    this.alAvisar?.(tipo);
     const el = document.createElement('div');
     el.className = `aviso aviso-${tipo}`;
     el.textContent = texto;
