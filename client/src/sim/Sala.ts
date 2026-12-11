@@ -1,4 +1,5 @@
 import { aplicarGestion, esAccionGestion, type ResultadoGestion } from './Gestion';
+import { motivoResenaSinPeso } from './Antiabuso';
 import type { Partida, ResumenDia } from './Partida';
 import type { Actor, Estadisticas, Restaurant } from './Restaurant';
 import type { Cliente, EventoJuego, Mesa, Objeto, Resena } from './types';
@@ -37,7 +38,14 @@ export type JugadorSala = {
 export type RolSala = 'socio' | 'contratado';
 
 /** Reseña que un cliente jugador tiene que dejar al terminar. */
-export type ResenaPendiente = { estrellas: number; motivo: string; evidencias: string[]; minimo: number };
+export type ResenaPendiente = {
+  estrellas: number;
+  motivo: string;
+  evidencias: string[];
+  minimo: number;
+  /** Fase 7 (antiabuso): por qué esta reseña no contará en la reputación. */
+  aviso?: string;
+};
 
 /** Un jugador que ha venido a comer (fase 4). */
 export type Visitante = {
@@ -64,6 +72,10 @@ export type OpcionesSala = {
   contratos?: () => Contrato[];
   /** Fase 5: se paga (de la caja) el sueldo de un empleado jugador. */
   alSueldo?: (pago: PagoSueldo) => void;
+  /** Fase 7 (antiabuso): motivo si la cuenta es de la casa (socio o contratado) y no puede comer aquí como cliente. */
+  esDeLaCasa?: (cuenta: string) => string | null;
+  /** Fase 7 (antiabuso): motivo por el que la reseña de esta cuenta no contará (misma red que un socio, silenciada…). */
+  motivoSinPeso?: (cuenta: string) => string | null;
 };
 
 export type Intencion =
@@ -214,6 +226,8 @@ export class Sala {
     const noche = r?.fase === 'noche';
     if (this.fase !== 'jugando' || !r || (r.fase !== 'servicio' && !noche)) return 'El restaurante no está sirviendo ahora';
     if ([...this.jugadores.values()].some((j) => j.cuenta === cuenta)) return 'Eres socio: aquí se viene a cocinar';
+    const casa = this.opciones.esDeLaCasa?.(cuenta);
+    if (casa) return casa;
     if ([...this.visitantes.values()].some((v) => v.cuenta === cuenta && !v.terminado)) return 'Ya estás comiendo aquí';
     const { comidas, bebidas } = this.carta();
     const cfg = this.partida.balance.clienteJugador;
@@ -251,12 +265,20 @@ export class Sala {
     this.visitantes.delete(id);
   }
 
+  /** Fase 7: por qué la reseña de este visitante no contará (repetida, novato o misma red que un socio). */
+  private avisoResena(v: Visitante): string | null {
+    const externo = this.opciones.motivoSinPeso?.(v.cuenta);
+    if (externo) return externo;
+    const resenas = [...this.partida.estado.resenas, ...(this.partida.jornada?.resenas ?? [])];
+    return motivoResenaSinPeso(resenas, v.nombre, this.partida.estado.dia);
+  }
+
   private resenarVisitante(v: Visitante, estrellas: number): boolean {
     const p = v.pendiente;
     if (!p || !this.partida.jornada || !Number.isInteger(estrellas) || estrellas < p.minimo || estrellas > 5) return false;
     const textos = ['', 'Muy mal', 'Flojo', 'Correcto', 'Muy bien', '¡Me encantó!'];
     const motivo = p.evidencias.length && estrellas <= 2 ? p.motivo : estrellas >= 4 && !p.evidencias.length ? textos[estrellas] : p.motivo;
-    this.jornada.resenaJugador(v.clienteId, v.nombre, estrellas, motivo, p.evidencias);
+    this.jornada.resenaJugador(v.clienteId, v.nombre, estrellas, motivo, p.evidencias, Boolean(p.aviso));
     v.pendiente = null;
     v.resenado = true;
     return true;
@@ -275,7 +297,8 @@ export class Sala {
         this.opciones.alPagar?.(v.cuenta, -e.total, `Comida en ${this.partida.estado.dia}`);
         this.opciones.alInspirar?.(v.cuenta);
       } else if (e.tipo === 'resenaPendiente') {
-        v.pendiente = { estrellas: e.estrellas, motivo: e.motivo, evidencias: e.evidencias, minimo: e.minimo };
+        const aviso = this.avisoResena(v);
+        v.pendiente = { estrellas: e.estrellas, motivo: e.motivo, evidencias: e.evidencias, minimo: e.minimo, ...(aviso ? { aviso } : {}) };
       }
     }
     for (const v of this.visitantes.values()) {

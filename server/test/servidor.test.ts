@@ -18,10 +18,10 @@ async function get(ruta: string, token: string) {
   return (await r.json()) as Record<string, unknown>;
 }
 
-async function post(ruta: string, cuerpo: unknown, token?: string) {
+async function post(ruta: string, cuerpo: unknown, token?: string, red?: string) {
   const r = await fetch(URL + ruta, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(red ? { 'X-Forwarded-For': red } : {}) },
     body: JSON.stringify(cuerpo),
   });
   return { status: r.status, datos: (await r.json()) as Record<string, unknown> };
@@ -42,7 +42,7 @@ function esperar<T>(sala: Room, tipo: string, cumple: (m: T) => boolean = () => 
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'fogones-'));
-  const creado = await crearServidor({ port: PUERTO, host: '127.0.0.1', dataDir: dir, clientDir: join(dir, 'sin-cliente') });
+  const creado = await crearServidor({ port: PUERTO, host: '127.0.0.1', dataDir: dir, clientDir: join(dir, 'sin-cliente'), confiarProxy: true, admins: ['Moderadora'] });
   almacen = creado.almacen;
   cerrar = () => creado.server.gracefullyShutdown(false);
 });
@@ -277,5 +277,69 @@ describe('Servidor – economía entre jugadores (fase 5)', () => {
     const otro = new ClaseAlmacen(almacen.dir);
     expect(otro.ofertasPublicas()).toEqual([expect.objectContaining({ rol: 'ayudante', salario: 22 })]);
     await salaRosa.leave();
+  });
+});
+
+describe('Servidor – antiabuso y moderación (fase 7)', () => {
+  it('cuentas por red, contratos y reseñas desde la red de un socio', async () => {
+    for (let i = 0; i < 5; i += 1) expect((await post('/api/registro', { nombre: `Bot${i}x`, contrasena: 'secreta' }, undefined, '10.9.9.9')).status).toBe(200);
+    expect((await post('/api/registro', { nombre: 'Bot6x', contrasena: 'secreta' }, undefined, '10.9.9.9')).datos.error).toMatch(/Demasiadas cuentas/);
+
+    const duena = (await post('/api/registro', { nombre: 'Duena', contrasena: 'secreta' }, undefined, '10.0.0.1')).datos.token as string;
+    const primo = (await post('/api/registro', { nombre: 'Primo', contrasena: 'secreta' }, undefined, '10.0.0.1')).datos.token as string;
+    await post('/api/registro', { nombre: 'Ajena', contrasena: 'secreta' }, undefined, '10.0.0.2');
+    expect(primo).toBeTruthy();
+    const { id } = (await post('/api/restaurantes', { nombre: 'Casa Duena' }, duena, '10.0.0.1')).datos as { id: string };
+    expect(almacen.mismaConexion('Primo', 'Duena')).toBe(true);
+    expect(almacen.mismaConexion('Ajena', 'Duena')).toBe(false);
+    const ficha = almacen.restaurante(id)!;
+    expect(almacen.motivoResenaSinPeso(ficha, 'Primo')).toMatch(/misma red/);
+    expect(almacen.motivoResenaSinPeso(ficha, 'Ajena')).toBeNull();
+    // No se puede cobrar sueldo de un restaurante de tu propia red (dinero entre multicuentas).
+    expect((await post(`/api/restaurantes/${id}/ofertas`, { rol: 'cocinero', salario: 40, a: 'Primo' }, duena)).datos.ok).toBe(true);
+    const oferta = ((await get('/api/avisos', primo)).ofertas as { id: string }[])[0];
+    expect((await post(`/api/ofertas/${oferta.id}`, { aceptar: true }, primo)).datos.error).toMatch(/misma red/);
+  });
+
+  it('denunciar, moderar y silenciar', async () => {
+    const vic = (await post('/api/registro', { nombre: 'Victima', contrasena: 'secreta' })).datos.token as string;
+    await post('/api/registro', { nombre: 'Troll', contrasena: 'secreta' });
+    const mod = (await post('/api/registro', { nombre: 'Moderadora', contrasena: 'secreta' })).datos.token as string;
+    expect((await post('/api/reportar', { tipo: 'chat', contra: 'Victima', contenido: 'x' }, vic)).datos.error).toMatch(/ti mismo/);
+    expect((await post('/api/reportar', { tipo: 'chat', contra: 'Nadie', contenido: 'x' }, vic)).datos.error).toMatch(/no existe/);
+    expect((await post('/api/reportar', { tipo: 'chat', contra: 'troll', contenido: 'insulto feo' }, vic)).datos.ok).toBe(true);
+    expect((await post('/api/reportar', { tipo: 'chat', contra: 'troll', contenido: 'insulto feo' }, vic)).datos.error).toMatch(/Ya lo has/);
+    expect((await get('/api/moderacion', vic)).error).toMatch(/moderación/);
+    expect((await get('/api/yo', mod)).admin).toBe(true);
+    const lista = (await get('/api/moderacion', mod)).reportes as { id: string; contra: string; estado: string }[];
+    expect(lista[0]).toMatchObject({ contra: 'Troll', estado: 'pendiente' });
+    expect((await post(`/api/moderacion/${lista[0].id}`, { accion: 'silenciar' }, mod)).datos.estado).toBe('silenciado');
+    expect(almacen.silenciada('Troll')).toBe(true);
+    expect(almacen.motivoResenaSinPeso(almacen.todos()[0], 'Troll')).toMatch(/silenciada/);
+
+    // El silenciado no escribe en la plaza.
+    const troll = (await post('/api/entrar', { nombre: 'Troll', contrasena: 'secreta' })).datos.token as string;
+    const sala = await new Client(URL).joinOrCreate('ciudad', { token: troll });
+    await esperar(sala, 'bienvenida');
+    const aviso = esperar<{ nombre: string; texto: string }>(sala, 'chat');
+    sala.send('chat', { texto: 'hola' });
+    expect(await aviso).toMatchObject({ nombre: 'Moderación', texto: expect.stringContaining('silenciada') });
+    await sala.leave();
+  });
+
+  it('un restaurante abandonado deja la parcela y la recupera al volver', async () => {
+    const t = (await post('/api/registro', { nombre: 'Olvido', contrasena: 'secreta' })).datos.token as string;
+    const { id } = (await post('/api/restaurantes', { nombre: 'Casa Olvido' }, t)).datos as { id: string };
+    const r = almacen.restaurante(id)!;
+    const parcela = r.parcela;
+    r.ultimaActividad = Date.now() - 31 * 86_400_000;
+    expect(almacen.dormirInactivos().map((x) => x.id)).toEqual([id]);
+    expect(almacen.enCiudad().some((x) => x.id === id)).toBe(false);
+    expect(r.parcela).toBeUndefined();
+    expect(((await get('/api/avisos', t)).noticias as { texto: string }[]).at(-1)?.texto).toMatch(/parcela/);
+    almacen.actividad(r);
+    expect(r.dormido).toBe(false);
+    expect(r.parcela).toBe(parcela);
+    expect(almacen.enCiudad().some((x) => x.id === id)).toBe(true);
   });
 });

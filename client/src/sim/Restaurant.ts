@@ -966,8 +966,8 @@ export class Restaurant {
   }
 
   /** La reseña que deja un jugador al terminar (ya validada por la sala). */
-  resenaJugador(clienteId: number, jugador: string, estrellas: number, motivo: string, evidencias: string[]): Resena {
-    const resena: Resena = { clienteId, dia: this.ctx.dia, estrellas, motivo, jugador, ...(evidencias.length ? { evidencias } : {}) };
+  resenaJugador(clienteId: number, jugador: string, estrellas: number, motivo: string, evidencias: string[], sinPeso = false): Resena {
+    const resena: Resena = { clienteId, dia: this.ctx.dia, estrellas, motivo, jugador, ...(evidencias.length ? { evidencias } : {}), ...(sinPeso ? { sinPeso } : {}) };
     this.resenas.push(resena);
     this.emitir({ tipo: 'resena', resena });
     return resena;

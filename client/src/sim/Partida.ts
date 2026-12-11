@@ -4,6 +4,7 @@ import { Inventario } from './Inventario';
 import { Restaurant, type Modificadores } from './Restaurant';
 import type { Balance, Empleado, Layout, Lote, PlatoMenu, Resena, RolEmpleado, TipoIngrediente } from './types';
 import { TIPOS_INGREDIENTE } from './types';
+import { cuotaLicencias, factorAlquiler, pesoResena } from './Antiabuso';
 
 export const CLAVE_GUARDADO = 'fogones-partida-v1';
 
@@ -16,6 +17,8 @@ export type ResumenDia = {
   compras: number;
   salarios: number;
   alquiler: number;
+  /** Fase 7: cuota diaria de las licencias compradas. */
+  cuotas?: number;
   electricidad: number;
   /** Fase 6: cócteles servidos y clientes del turno de noche. */
   cocteles?: number;
@@ -191,8 +194,11 @@ export class Partida {
     const p = this.balance.partida;
     const ultimas = this.estado.resenas.slice(-p.resenasParaReputacion);
     const base = this.estado.reputacionBase ?? p.reputacionInicial;
-    const suma = ultimas.reduce((s, r) => s + r.estrellas, 0) + base * p.pesoReputacionInicial;
-    return Math.round((suma / (ultimas.length + p.pesoReputacionInicial)) * 100) / 100;
+    // Fase 7 (GDD 16): las reseñas de jugadores pesan menos y algunas no cuentan.
+    const pesos = ultimas.map(pesoResena);
+    const suma = ultimas.reduce((s, r, i) => s + r.estrellas * pesos[i], 0) + base * p.pesoReputacionInicial;
+    const total = pesos.reduce((s, w) => s + w, 0) + p.pesoReputacionInicial;
+    return Math.round((suma / total) * 100) / 100;
   }
 
   // ---------------------------------------------------------------------------
@@ -333,7 +339,9 @@ export class Partida {
     const dia = e.dia;
     const reputacionAntes = this.reputacion;
 
-    const alquiler = dia > e.alquilerPrepagadoHasta ? this.local.alquiler : 0;
+    // Fase 7 (GDD 16, inflación): el alquiler sube con las semanas y las licencias pagan cuota.
+    const alquiler = dia > e.alquilerPrepagadoHasta ? Math.round(this.local.alquiler * factorAlquiler(dia)) : 0;
+    const cuotas = cuotaLicencias(e.licencias, this.balance.partida.licenciasIniciales);
     const fuegos = r.estaciones.filter((s) => s.tipo === 'plancha' || s.tipo === 'freidora' || s.tipo === 'olla').length;
     const luces = this.decoracionComprada().reduce((t, d) => t + d.luz, 0);
     const luzNoche = r.turnoNoche ? this.balance.bar.luzNoche : 0;
@@ -342,7 +350,7 @@ export class Partida {
     e.finiquitos = 0;
     const salarios = e.personal.reduce((t, x) => t + x.salario, 0) + finiquitos;
     for (const x of e.personal) x.dias += 1;
-    e.caja = Math.round((e.caja - alquiler - electricidad - (salarios - finiquitos)) * 100) / 100;
+    e.caja = Math.round((e.caja - alquiler - cuotas - electricidad - (salarios - finiquitos)) * 100) / 100;
     const compras = Math.round((e.comprasPendientes + r.stats.costeBebidas) * 100) / 100;
 
     const valorUnidad = (tipo: TipoIngrediente) =>
@@ -358,7 +366,7 @@ export class Partida {
 
     e.resenas.push(...r.resenas);
     const beneficio =
-      Math.round((r.stats.ventas + r.stats.propinas - compras - alquiler - electricidad - salarios) * 100) / 100;
+      Math.round((r.stats.ventas + r.stats.propinas - compras - alquiler - cuotas - electricidad - salarios) * 100) / 100;
     e.cierresNegativos = e.caja < 0 ? e.cierresNegativos + 1 : 0;
 
     const reputacionDespues = this.reputacion;
@@ -399,6 +407,7 @@ export class Partida {
       compras,
       salarios,
       alquiler,
+      cuotas,
       electricidad,
       cocteles: r.stats.cocteles,
       quemados: r.stats.platosQuemados,

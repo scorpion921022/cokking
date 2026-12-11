@@ -288,6 +288,7 @@ export class Hud {
           <tr><td>Propinas</td><td>+${e(r.propinas)}</td></tr>
           <tr><td>Compras</td><td>−${e(r.compras)}</td></tr>
           <tr><td>Alquiler</td><td>${r.alquiler ? `−${e(r.alquiler)}` : '<small>prepagado</small>'}</td></tr>
+          ${r.cuotas ? `<tr><td>Cuotas de licencias</td><td>−${e(r.cuotas)}</td></tr>` : ''}
           ${r.salarios ? `<tr><td>Salarios</td><td>−${e(r.salarios)}</td></tr>` : ''}
           <tr><td>Luz y gas</td><td>−${e(r.electricidad)}</td></tr>
           ${r.valorPerdido ? `<tr class="nota"><td>Desperdicio (${r.desperdicio + r.caducados} ud.)</td><td>${e(r.valorPerdido)}</td></tr>` : ''}

@@ -2697,3 +2697,60 @@ body:has(.pantalla:not([hidden])) #pista-ciudad {
 .ajustes input[type='range'] {
   accent-color: var(--acento);
 }
+
+/* Fase 7 · antiabuso: denuncias y moderación */
+.boton-denunciar {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8em;
+  opacity: 0.55;
+  cursor: pointer;
+}
+.boton-denunciar:hover,
+.boton-denunciar:focus-visible {
+  opacity: 1;
+  border-color: #e9805f;
+}
+.boton-denunciar:disabled {
+  opacity: 0.8;
+  cursor: default;
+}
+.resenas .sin-peso {
+  color: #b9b1a4;
+  font-style: italic;
+}
+.aviso-resena {
+  color: #f3c76b;
+}
+.lista-reportes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.reporte {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.reporte p {
+  margin: 4px 0 0;
+}
+.reporte:not(.pendiente) {
+  opacity: 0.6;
+}
+.reporte-acciones {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}

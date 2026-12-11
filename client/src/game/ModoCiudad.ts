@@ -234,6 +234,17 @@ export class ModoCiudad {
     const lista = this.el('#chat-lista');
     const li = document.createElement('li');
     li.innerHTML = `<b>${escapar(m.nombre)}</b> ${escapar(m.texto)}`;
+    // Fase 7 (antiabuso): denunciar un mensaje de otro jugador.
+    if (m.nombre !== this.perfil?.nombre && m.nombre !== 'Moderación') {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'boton-denunciar';
+      b.title = 'Denunciar este mensaje';
+      b.setAttribute('aria-label', `Denunciar el mensaje de ${m.nombre}`);
+      b.textContent = '⚑';
+      b.addEventListener('click', () => void this.denunciar(b, { tipo: 'chat', contra: m.nombre, contenido: m.texto }));
+      li.append(b);
+    }
     lista.append(li);
     while (lista.children.length > 8) lista.firstElementChild?.remove();
     if (!nuevo) return;
@@ -506,7 +517,7 @@ export class ModoCiudad {
     }
     const resenas = f.resenas
       .map(
-        (r) => `<li>${estrellas(r.estrellas)} <span>“${escapar(r.motivo)}”</span>${r.jugador ? ` <small class="jugador">— ${escapar(r.jugador)}</small>` : ''}${r.evidencias?.length ? `<small class="evidencia">${r.evidencias.map(escapar).join(' · ')}</small>` : ''}</li>`,
+        (r) => `<li>${estrellas(r.estrellas)} <span>“${escapar(r.motivo)}”</span>${r.jugador ? ` <small class="jugador">— ${escapar(r.jugador)}</small>` : ''}${r.sinPeso ? ' <small class="sin-peso" title="No cuenta en la reputación">(no cuenta)</small>' : ''}${r.jugador && r.jugador !== this.perfil?.nombre ? ` <button type="button" class="boton-denunciar" data-ficha="denunciar" data-id="${id}" data-contra="${escapar(r.jugador)}" data-contenido="${escapar(r.motivo)}" title="Denunciar esta reseña" aria-label="Denunciar la reseña de ${escapar(r.jugador)}">⚑</button>` : ''}${r.evidencias?.length ? `<small class="evidencia">${r.evidencias.map(escapar).join(' · ')}</small>` : ''}</li>`,
       )
       .join('');
     this.abrirPantalla(id, `Día ${f.dia} · ${ESTADOS[f.estado]}`, f.nombre, `
@@ -559,6 +570,21 @@ export class ModoCiudad {
     await this.ir({ tipo: 'cliente', restauranteId: form.dataset.id!, pedido }, this.nombreDe(form.dataset.id!), boton);
   }
 
+  /** Fase 7: manda una denuncia a la moderación. */
+  private async denunciar(b: HTMLButtonElement, datos: Parameters<ServiciosCiudad['api']['reportar']>[0]): Promise<void> {
+    if (b.disabled) return;
+    b.disabled = true;
+    try {
+      await this.s.api.reportar(datos);
+      b.textContent = '✓';
+      b.title = 'Denunciado';
+      this.s.avisar('Denuncia enviada a la moderación', 'info');
+    } catch (err) {
+      this.s.avisar((err as Error).message, 'urgente');
+      b.disabled = false;
+    }
+  }
+
   private async clicFicha(e: Event): Promise<void> {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ficha]');
     if (!b || b.disabled) return;
@@ -583,6 +609,9 @@ export class ModoCiudad {
         return;
       case 'trabajar':
         await this.ir({ tipo: 'empleado', trabajoId: id }, CIUDAD.trabajos.find((t) => t.id === id)?.nombre ?? '', b);
+        return;
+      case 'denunciar':
+        await this.denunciar(b, { tipo: 'resena', contra: b.dataset.contra ?? '', contenido: b.dataset.contenido ?? '', restauranteId: id });
         return;
       case 'reabrir':
         b.disabled = true;

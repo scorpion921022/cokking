@@ -107,7 +107,7 @@ export class Api {
     this.sesion = null;
   }
 
-  yo(): Promise<Perfil & { inspirado: boolean; restaurantes: ResumenRestaurante[]; trabajo: (Contrato & { restauranteId: string; restaurante: string }) | null }> {
+  yo(): Promise<Perfil & { inspirado: boolean; admin?: boolean; silenciada?: boolean; restaurantes: ResumenRestaurante[]; trabajo: (Contrato & { restauranteId: string; restaurante: string }) | null }> {
     return this.llamar('/api/yo');
   }
 
@@ -133,6 +133,20 @@ export class Api {
   }
 
   // Fase 7: logros y rankings
+
+  /** Antiabuso: denunciar un mensaje del chat, una reseña o una cuenta. */
+  reportar(datos: { tipo: 'chat' | 'resena' | 'cuenta'; contra: string; contenido?: string; comentario?: string; restauranteId?: string }): Promise<{ ok: true; id: string }> {
+    return this.llamar('/api/reportar', datos);
+  }
+
+  /** Moderación (solo cuentas de FOGONES_ADMIN). */
+  moderacion(): Promise<{ reportes: Reporte[] }> {
+    return this.llamar('/api/moderacion');
+  }
+
+  moderar(id: string, accion: 'descartar' | 'silenciar'): Promise<Reporte> {
+    return this.llamar(`/api/moderacion/${encodeURIComponent(id)}`, { accion });
+  }
 
   logros(): Promise<{ logros: Logro[] }> {
     return this.llamar('/api/logros');
@@ -242,6 +256,19 @@ export type Parcela = {
   /** Fase 5: puestos anunciados en el tablón. */
   seBusca?: RolEmpleo[];
   empleados?: string[];
+};
+
+/** Denuncia para la moderación (fase 7). */
+export type Reporte = {
+  id: string;
+  de: string;
+  tipo: 'chat' | 'resena' | 'cuenta';
+  contra: string;
+  contenido: string;
+  comentario: string;
+  restauranteId?: string;
+  creado: number;
+  estado: 'pendiente' | 'descartado' | 'silenciado';
 };
 
 export type Ficha = Parcela & {

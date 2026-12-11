@@ -13,13 +13,22 @@ import { crearServidor } from './servidor';
  *   HOST        interfaz (por defecto 0.0.0.0: toda la red local)
  *   DATA_DIR    carpeta de datos (por defecto server/datos)
  *   CLIENT_DIR  juego compilado (por defecto client/dist)
+ *   TRUST_PROXY 1 si va detrás de un proxy (en Render se activa solo)
+ *   FOGONES_ADMIN  cuentas de moderación separadas por comas (ven las denuncias)
  */
 const aqui = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT ?? 2567);
 const dataDir = resolve(process.env.DATA_DIR ?? join(aqui, '..', 'datos'));
 const clientDir = resolve(process.env.CLIENT_DIR ?? join(aqui, '..', '..', 'client', 'dist'));
 
-await crearServidor({ port, host: process.env.HOST ?? '0.0.0.0', dataDir, clientDir });
+await crearServidor({
+  port,
+  host: process.env.HOST ?? '0.0.0.0',
+  dataDir,
+  clientDir,
+  confiarProxy: process.env.TRUST_PROXY === '1' || Boolean(process.env.RENDER),
+  admins: (process.env.FOGONES_ADMIN ?? '').split(','),
+});
 
 const ips = Object.values(networkInterfaces())
   .flat()

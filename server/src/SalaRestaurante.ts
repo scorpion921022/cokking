@@ -43,6 +43,14 @@ export class SalaRestaurante extends SalaJuego {
         this.almacen.diaTrabajado(pago.cuenta, pago.rol, this.ficha.id);
         this.almacen.avisar(pago.cuenta, `Has cobrado ${pago.importe} € en ${this.ficha.nombre}`);
       },
+      // Fase 7 (antiabuso): la gente de la casa no viene como cliente; reseñas desde la red de un socio no cuentan.
+      esDeLaCasa: (cuenta) => {
+        const f = this.almacen.restaurante(this.ficha.id) ?? this.ficha;
+        if (this.almacen.esSocio(f, cuenta)) return 'Eres socio: aquí se viene a cocinar';
+        if (this.almacen.contratoEn(f, cuenta)) return 'Trabajas aquí: no puedes venir como cliente';
+        return null;
+      },
+      motivoSinPeso: (cuenta) => this.almacen.motivoResenaSinPeso(this.almacen.restaurante(this.ficha.id) ?? this.ficha, cuenta),
     });
     this.maxClients = 4 + EMPLEO.maxEmpleadosPorRestaurante + MAX_VISITANTES;
     this.publicar();
@@ -90,6 +98,9 @@ export class SalaRestaurante extends SalaJuego {
       if (typeof v === 'string') throw new Error(v);
     } else {
       this.sala.entrar(client.sessionId, auth.cuenta, nombre, this.ritmo(auth.cuenta), auth.contratado ? 'contratado' : 'socio');
+      // Antiabuso: un socio dentro mantiene viva la parcela (y la recupera si la había perdido).
+      const ficha = this.almacen.restaurante(this.ficha.id);
+      if (ficha && !auth.contratado) this.almacen.actividad(ficha);
     }
     this.bienvenida(client);
   }
@@ -137,7 +148,10 @@ export class SalaRestaurante extends SalaJuego {
   /** Al cerrar el día: si el restaurante quiebra, todos los empleados quedan despedidos (GDD 13). */
   private alCerrar(resumen: ResumenDia): void {
     const ficha = this.almacen.restaurante(this.ficha.id);
-    if (ficha) ficha.historial = anotarDia(ficha.historial, { t: Date.now(), ingresos: resumen.ventas + resumen.propinas, clientes: resumen.atendidos });
+    if (ficha) {
+      ficha.historial = anotarDia(ficha.historial, { t: Date.now(), ingresos: resumen.ventas + resumen.propinas, clientes: resumen.atendidos });
+      ficha.ultimaActividad = Date.now();
+    }
     this.guardar(true);
     this.contarLogros(resumen);
     if (!resumen.quiebra) return;

@@ -1,0 +1,28 @@
+{
+  "_nota": "Fase 7 · Equilibrio y antiabuso (GDD sección 16).",
+  "resenas": {
+    "_nota": "Las reseñas de jugadores pesan menos que las de los clientes bot; los primeros días del restaurante no cuentan (protección del novato); un mismo jugador solo cuenta una vez cada pocos días.",
+    "pesoJugador": 0.5,
+    "diasNovato": 3,
+    "diasEntreResenas": 5
+  },
+  "cuentas": {
+    "_nota": "Cuentas múltiples: desde la misma conexión que un socio no se reseña ni se cobra sueldo de ese restaurante. En casa con la misma wifi se puede desactivar.",
+    "mismaConexion": true,
+    "registrosPorConexionYDia": 5
+  },
+  "economia": {
+    "_nota": "Sumideros de dinero: el alquiler sube cada semana de juego (con tope) y cada licencia comprada tiene una cuota diaria.",
+    "subidaAlquilerSemanal": 0.05,
+    "alquilerMaximo": 1.5,
+    "cuotaLicencia": 1
+  },
+  "inactividad": {
+    "_nota": "Un restaurante sin nadie dentro en estos días reales libera su parcela; el progreso se guarda y al volver se le da otra.",
+    "diasParcela": 30
+  },
+  "reportes": {
+    "maxTexto": 200,
+    "porCuentaYDia": 10
+  }
+}

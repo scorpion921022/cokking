@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { join } from 'node:path';
 import type { DiaHistorial } from '../../client/src/sim/Rankings';
 import { listaLogros, nuevosLogros, type Conseguidos, type Contadores, type DefLogro } from '../../client/src/sim/Logros';
+import { ANTIABUSO } from '../../client/src/sim/Antiabuso';
 import { EMPLEO, NOMBRE_ROL, estrellasValidas, media, motivoOferta, type Contrato, type RolJugador } from '../../client/src/sim/Empleo';
 
 /**
@@ -30,7 +31,29 @@ export type Cuenta = {
   logros?: Conseguidos;
   /** Restaurantes de otros jugadores donde ha comido (para «Buen vecino»). */
   visitados?: string[];
+  /** Fase 7 (antiabuso): últimas redes (IP) desde las que se conectó. No se muestran a nadie. */
+  conexiones?: string[];
+  /** Moderación: hasta cuándo (ms) no puede escribir en el chat ni reseñar con peso. */
+  silenciadaHasta?: number;
 };
+
+/** Denuncia de un jugador (chat, reseña o cuenta) para la moderación. */
+export type Reporte = {
+  id: string;
+  de: string;
+  tipo: 'chat' | 'resena' | 'cuenta';
+  /** Cuenta denunciada. */
+  contra: string;
+  /** Lo denunciado (texto del mensaje o de la reseña) y el comentario de quien denuncia. */
+  contenido: string;
+  comentario: string;
+  restauranteId?: string;
+  creado: number;
+  estado: 'pendiente' | 'descartado' | 'silenciado';
+};
+
+/** Máximo de redes recordadas por cuenta. */
+const MAX_CONEXIONES = 5;
 
 /** Datos públicos y dinero de una cuenta. */
 export type Perfil = { nombre: string; cartera: number; inspiradoHasta: number };
@@ -53,6 +76,10 @@ export type FichaRestaurante = {
   valoracionesEmpleador?: number[];
   /** Fase 7: cierres de día recientes para los rankings semanales. */
   historial?: DiaHistorial[];
+  /** Fase 7 (antiabuso): última vez (ms) que un socio entró o se cerró un día. */
+  ultimaActividad?: number;
+  /** Sin actividad en mucho tiempo: ha dejado su parcela libre (vuelve al entrar un socio). */
+  dormido?: boolean;
 };
 
 export const MAX_SOCIOS = 4;
@@ -82,6 +109,9 @@ export class Almacen {
   private readonly restaurantes = new Map<string, FichaRestaurante>();
   /** Invitaciones, ofertas, valoraciones y noticias: en disco, sobreviven a un reinicio. */
   private readonly buzon: Buzon;
+  private readonly reportes: Reporte[];
+  /** Registros de hoy por red (en memoria). */
+  private readonly registrosHoy = new Map<string, { dia: string; n: number }>();
 
   constructor(
     readonly dir: string,
@@ -92,6 +122,7 @@ export class Almacen {
     this.cuentas = this.leer('cuentas.json', {});
     this.sesiones = this.leer('sesiones.json', {});
     this.buzon = { invitaciones: [], ofertas: [], valoraciones: [], noticias: [], ...this.leer<Partial<Buzon>>('buzon.json', {}) };
+    this.reportes = this.leer<Reporte[]>('reportes.json', []);
     for (const f of readdirSync(join(dir, 'restaurantes'))) {
       if (!f.endsWith('.json')) continue;
       const r = this.leer<FichaRestaurante | null>(join('restaurantes', f), null);
@@ -99,7 +130,7 @@ export class Almacen {
     }
     // Restaurantes de antes de la fase 4: se les da parcela en la ciudad.
     for (const r of [...this.restaurantes.values()].sort((a, b) => a.creado.localeCompare(b.creado))) {
-      if (r.parcela === undefined) this.guardar({ ...r, parcela: this.parcelaLibre() });
+      if (r.parcela === undefined && !r.dormido) this.guardar({ ...r, parcela: this.parcelaLibre() });
     }
   }
 
@@ -123,11 +154,17 @@ export class Almacen {
   // ---------------------------------------------------------------------------
   // Cuentas (nombre + contraseña; la contraseña se guarda con scrypt)
 
-  registrar(nombre: string, contrasena: string): { token: string; nombre: string } {
+  registrar(nombre: string, contrasena: string, red: string | null = null): { token: string; nombre: string } {
     nombre = String(nombre ?? '').trim().replace(/\s+/g, ' ');
     if (!/^[\p{L}\p{N} _-]{3,16}$/u.test(nombre)) throw new ErrorJuego('El nombre debe tener de 3 a 16 letras o números');
     if (String(contrasena ?? '').length < 4) throw new ErrorJuego('La contraseña debe tener al menos 4 caracteres');
     if (this.cuentas[clave(nombre)]) throw new ErrorJuego('Ese nombre ya está cogido');
+    // Antiabuso: pocas cuentas nuevas por red y día (multicuentas para reseñas o contratos falsos).
+    const hoy = new Date().toISOString().slice(0, 10);
+    const previo = red ? this.registrosHoy.get(red) : undefined;
+    const n = previo?.dia === hoy ? previo.n : 0;
+    if (red && n >= ANTIABUSO.cuentas.registrosPorConexionYDia) throw new ErrorJuego('Demasiadas cuentas nuevas desde esta red hoy: inténtalo mañana');
+    if (red) this.registrosHoy.set(red, { dia: hoy, n: n + 1 });
     const sal = randomBytes(16).toString('hex');
     this.cuentas[clave(nombre)] = {
       nombre,
@@ -135,6 +172,7 @@ export class Almacen {
       hash: scryptSync(contrasena, sal, 32).toString('hex'),
       creada: new Date().toISOString(),
       cartera: this.carteraInicial,
+      ...(red ? { conexiones: [red] } : {}),
     };
     this.escribir('cuentas.json', this.cuentas);
     return { token: this.nuevaSesion(nombre), nombre };
@@ -181,6 +219,93 @@ export class Almacen {
     this.escribir('cuentas.json', this.cuentas);
   }
 
+  // ---------------------------------------------------------------------------
+  // Antiabuso (fase 7): redes, silencios y denuncias
+
+  /** Anota la red (IP) desde la que juega una cuenta. `null` = sin dato (p. ej. el propio equipo). */
+  anotarConexion(cuenta: string, red: string | null): void {
+    const c = this.cuentas[clave(cuenta)];
+    if (!c || !red || c.conexiones?.[0] === red) return;
+    c.conexiones = [red, ...(c.conexiones ?? []).filter((x) => x !== red)].slice(0, MAX_CONEXIONES);
+    this.escribir('cuentas.json', this.cuentas);
+  }
+
+  /** ¿Dos cuentas distintas se han conectado desde la misma red? */
+  mismaConexion(a: string, b: string): boolean {
+    if (!ANTIABUSO.cuentas.mismaConexion || clave(a) === clave(b)) return false;
+    const ra = this.cuentas[clave(a)]?.conexiones ?? [];
+    const rb = new Set(this.cuentas[clave(b)]?.conexiones ?? []);
+    return ra.some((x) => rb.has(x));
+  }
+
+  /** Motivo por el que la reseña de `cuenta` en el restaurante `r` no cuenta (o null). */
+  motivoResenaSinPeso(r: FichaRestaurante, cuenta: string): string | null {
+    if (this.silenciada(cuenta)) return 'Tu cuenta está silenciada por la moderación: tu reseña no cuenta';
+    if (r.socios.some((s) => this.mismaConexion(cuenta, s))) return 'Te conectas desde la misma red que un socio: tu reseña no cuenta';
+    return null;
+  }
+
+  silenciada(cuenta: string): boolean {
+    return (this.cuentas[clave(cuenta)]?.silenciadaHasta ?? 0) > Date.now();
+  }
+
+  /** Denunciar un mensaje del chat, una reseña o una cuenta. */
+  reportar(de: string, datos: { tipo?: unknown; contra?: unknown; contenido?: unknown; comentario?: unknown; restauranteId?: unknown }): Reporte {
+    const tipo = datos.tipo === 'chat' || datos.tipo === 'resena' ? datos.tipo : 'cuenta';
+    const contra = this.cuentas[clave(String(datos.contra ?? ''))];
+    if (!contra) throw new ErrorJuego('Ese jugador no existe');
+    if (clave(contra.nombre) === clave(de)) throw new ErrorJuego('No puedes denunciarte a ti mismo');
+    const max = ANTIABUSO.reportes.maxTexto;
+    const limpio = (x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+    const desde = Date.now() - 86_400_000;
+    if (this.reportes.filter((x) => clave(x.de) === clave(de) && x.creado > desde).length >= ANTIABUSO.reportes.porCuentaYDia) {
+      throw new ErrorJuego('Ya has enviado muchas denuncias hoy');
+    }
+    const contenido = limpio(datos.contenido);
+    if (this.reportes.some((x) => clave(x.de) === clave(de) && clave(x.contra) === clave(contra.nombre) && x.contenido === contenido && x.estado === 'pendiente')) {
+      throw new ErrorJuego('Ya lo has denunciado');
+    }
+    const r: Reporte = {
+      id: randomUUID().slice(0, 8),
+      de: this.nombreDe(de),
+      tipo,
+      contra: contra.nombre,
+      contenido,
+      comentario: limpio(datos.comentario),
+      ...(typeof datos.restauranteId === 'string' && this.restaurantes.has(datos.restauranteId) ? { restauranteId: datos.restauranteId } : {}),
+      creado: Date.now(),
+      estado: 'pendiente',
+    };
+    this.reportes.push(r);
+    this.escribir('reportes.json', this.reportes);
+    return r;
+  }
+
+  /** Denuncias para la moderación: primero las pendientes. */
+  listaReportes(): Reporte[] {
+    return [...this.reportes].sort((a, b) => Number(a.estado !== 'pendiente') - Number(b.estado !== 'pendiente') || b.creado - a.creado).slice(0, 100);
+  }
+
+  /** La moderación resuelve una denuncia: descartarla o silenciar a la cuenta denunciada. */
+  moderar(id: string, accion: unknown, horas = 24): Reporte {
+    const r = this.reportes.find((x) => x.id === id);
+    if (!r) throw new ErrorJuego('Esa denuncia no existe');
+    if (accion === 'silenciar') {
+      const c = this.cuentas[clave(r.contra)];
+      if (c) {
+        c.silenciadaHasta = Date.now() + horas * 3_600_000;
+        this.escribir('cuentas.json', this.cuentas);
+        this.avisar(c.nombre, `La moderación ha silenciado tu cuenta ${horas} h: no puedes escribir en el chat y tus reseñas no cuentan`, 'urgente');
+      }
+      // Resuelve también las demás denuncias pendientes contra la misma cuenta.
+      for (const x of this.reportes) if (x.estado === 'pendiente' && clave(x.contra) === clave(r.contra)) x.estado = 'silenciado';
+    } else if (accion === 'descartar') {
+      r.estado = 'descartado';
+    } else throw new ErrorJuego('Acción desconocida');
+    this.escribir('reportes.json', this.reportes);
+    return r;
+  }
+
   inspirado(cuenta: string): boolean {
     return (this.cuentas[clave(cuenta)]?.inspiradoHasta ?? 0) > Date.now();
   }
@@ -192,8 +317,42 @@ export class Almacen {
     return [...this.restaurantes.values()];
   }
 
+  /** Los restaurantes con parcela en la ciudad (los dormidos no salen). */
+  enCiudad(): FichaRestaurante[] {
+    return this.todos().filter((r) => !r.dormido && r.parcela !== undefined);
+  }
+
+  /** Marca actividad (entra un socio o se cierra un día); un restaurante dormido vuelve a la ciudad. */
+  actividad(r: FichaRestaurante, ahora = Date.now()): void {
+    r.ultimaActividad = ahora;
+    if (r.dormido) {
+      r.dormido = false;
+      r.parcela = this.parcelaLibre();
+      for (const s of r.socios) this.avisar(s, `${r.nombre} vuelve a la ciudad: tiene una parcela nueva`, 'info');
+    }
+    this.guardar(r);
+  }
+
+  /** Antiabuso: los restaurantes sin actividad en `diasParcela` días dejan su parcela libre. */
+  dormirInactivos(ahora = Date.now(), abiertos: string[] = []): FichaRestaurante[] {
+    const limite = ahora - ANTIABUSO.inactividad.diasParcela * 86_400_000;
+    const dormidos: FichaRestaurante[] = [];
+    for (const r of this.restaurantes.values()) {
+      if (r.dormido || abiertos.includes(r.id)) continue;
+      const ultima = r.ultimaActividad ?? Date.parse(r.creado);
+      if (ultima >= limite) continue;
+      r.dormido = true;
+      delete r.parcela;
+      this.retirarOfertasDe(r.id);
+      this.guardar(r);
+      dormidos.push(r);
+      for (const s of r.socios) this.avisar(s, `${r.nombre} llevaba ${ANTIABUSO.inactividad.diasParcela} días sin abrir y ha dejado su parcela; al volver a entrar tendrá una nueva`, 'urgente');
+    }
+    return dormidos;
+  }
+
   private parcelaLibre(): number {
-    const usadas = new Set([...this.restaurantes.values()].map((r) => r.parcela));
+    const usadas = new Set([...this.restaurantes.values()].filter((r) => !r.dormido).map((r) => r.parcela));
     let i = 0;
     while (usadas.has(i)) i += 1;
     return i;
@@ -491,6 +650,7 @@ export class Almacen {
     const r = this.restaurantes.get(o.restauranteId);
     if (!r) throw new ErrorJuego('Ese restaurante ya no existe');
     if (this.esSocio(r, cuenta)) throw new ErrorJuego('Eres socio de ese restaurante: allí no se cobra sueldo');
+    if (r.socios.some((s) => this.mismaConexion(cuenta, s))) throw new ErrorJuego('Te conectas desde la misma red que un socio de ese restaurante: no puedes cobrar sueldo allí');
     const t = this.trabajoDe(cuenta);
     if (t) throw new ErrorJuego(`Ya trabajas en ${t.restaurante.nombre}: renuncia antes`);
     if ((r.empleados?.length ?? 0) >= EMPLEO.maxEmpleadosPorRestaurante) throw new ErrorJuego('Esa plantilla ya está completa');

@@ -776,7 +776,8 @@ export class Game {
         .join('');
       cuerpo.innerHTML = `
         <div class="botones-estrellas">${botones}</div>
-        ${p.evidencias.length ? `<p class="equipo-nota">Puedes valorar mal: <b>${p.evidencias.map(escapar).join(' · ')}</b>. Quedará junto a tu reseña.</p>` : `<p class="equipo-nota">Te atendieron bien: puedes dejar de ${p.minimo} a 5 estrellas (así nadie se venga con reseñas falsas).</p>`}`;
+        ${p.evidencias.length ? `<p class="equipo-nota">Puedes valorar mal: <b>${p.evidencias.map(escapar).join(' · ')}</b>. Quedará junto a tu reseña.</p>` : `<p class="equipo-nota">Te atendieron bien: puedes dejar de ${p.minimo} a 5 estrellas (así nadie se venga con reseñas falsas).</p>`}
+        ${p.aviso ? `<p class="equipo-nota aviso-resena">⚠️ ${escapar(p.aviso)}</p>` : ''}`;
     }
     pantalla.hidden = false;
   }

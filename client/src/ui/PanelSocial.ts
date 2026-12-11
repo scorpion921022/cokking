@@ -1,4 +1,4 @@
-import type { Api, Logro, PuestoRanking, Rankings } from '../net/Red';
+import type { Api, Logro, PuestoRanking, Rankings, Reporte } from '../net/Red';
 import type { Bandeja } from './Bandeja';
 import { escapar } from './Vestibulo';
 
@@ -7,7 +7,7 @@ import { escapar } from './Vestibulo';
  * la bandeja de avisos (campana). Se abre desde la placa del restaurante y
  * desde la calle.
  */
-export type Pestana = 'logros' | 'rankings' | 'avisos' | 'ajustes';
+export type Pestana = 'logros' | 'rankings' | 'avisos' | 'ajustes' | 'moderacion';
 
 /** Preferencias que se tocan desde la pestaña Ajustes. */
 export type Ajustes = { efectos: number; musica: number; navegador: boolean };
@@ -22,7 +22,7 @@ export type ServiciosSocial = {
   ajustar: (cambio: Partial<Ajustes>) => void;
 };
 
-const TITULOS: Record<Pestana, string> = { logros: 'Logros', rankings: 'Rankings de la semana', avisos: 'Avisos', ajustes: 'Ajustes' };
+const TITULOS: Record<Pestana, string> = { logros: 'Logros', rankings: 'Rankings de la semana', avisos: 'Avisos', ajustes: 'Ajustes', moderacion: 'Moderación' };
 const FECHA = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' });
 const HORA = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -34,6 +34,9 @@ export class PanelSocial {
   private readonly cuerpo = this.el('#social-cuerpo');
   private logros: Logro[] | null = null;
   private rankings: Rankings | null = null;
+  private reportes: Reporte[] | null = null;
+  /** null: aún no se sabe si la cuenta modera. */
+  private admin: boolean | null = null;
 
   constructor(private readonly s: ServiciosSocial) {
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-social]')) {
@@ -47,6 +50,8 @@ export class PanelSocial {
       if (e.code === 'Escape' && this.abierto) this.cerrar();
     });
     this.cuerpo.addEventListener('click', (e) => {
+      const m = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-moderar]');
+      if (m) void this.moderar(m);
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-vaciar]');
       if (b) {
         this.s.bandeja.vaciar();
@@ -75,6 +80,16 @@ export class PanelSocial {
   async abrir(pestana: Pestana = this.pestana): Promise<void> {
     this.pantalla.hidden = false;
     this.s.bloquear(true);
+    if (this.admin === null) {
+      // La pestaña Moderación solo aparece a las cuentas de la moderación.
+      void this.s.api
+        .yo()
+        .then((yo) => {
+          this.admin = Boolean(yo.admin);
+          (this.el('[data-pestana="moderacion"]') as HTMLButtonElement).hidden = !this.admin;
+        })
+        .catch(() => {});
+    }
     await this.ir(pestana);
   }
 
@@ -91,6 +106,7 @@ export class PanelSocial {
     try {
       if (pestana === 'logros') this.logros = (await this.s.api.logros()).logros;
       if (pestana === 'rankings') this.rankings = await this.s.api.rankings();
+      if (pestana === 'moderacion') this.reportes = (await this.s.api.moderacion()).reportes;
     } catch (e) {
       this.error((e as Error).message);
     }
@@ -106,6 +122,7 @@ export class PanelSocial {
       rankings: () => this.vistaRankings(),
       avisos: () => this.vistaAvisos(),
       ajustes: () => this.vistaAjustes(),
+      moderacion: () => this.vistaModeracion(),
     };
     this.cuerpo.innerHTML = vistas[this.pestana]();
   }
@@ -127,6 +144,39 @@ export class PanelSocial {
       })
       .join('');
     return `<p class="social-nota">${hechos} de ${ls.length} conseguidos · la recompensa va a tu cartera</p><ul class="lista-logros">${filas}</ul>`;
+  }
+
+  private vistaModeracion(): string {
+    const rs = this.reportes;
+    if (!rs) return '<p class="social-cargando">Cargando…</p>';
+    if (!rs.length) return '<p class="social-nota">No hay denuncias.</p>';
+    const TIPO = { chat: '💬 Chat', resena: '⭐ Reseña', cuenta: '👤 Cuenta' };
+    const ESTADO = { pendiente: 'Pendiente', descartado: 'Descartada', silenciado: 'Silenciada' };
+    const filas = rs
+      .map(
+        (r) => `<li class="reporte ${r.estado}" data-reporte="${r.id}">
+          <div><b>${TIPO[r.tipo]} · ${escapar(r.contra)}</b> <small>denunciado por ${escapar(r.de)} · ${HORA.format(r.creado)}</small>
+          ${r.contenido ? `<p>“${escapar(r.contenido)}”</p>` : ''}${r.comentario ? `<p class="social-nota">${escapar(r.comentario)}</p>` : ''}</div>
+          ${
+            r.estado === 'pendiente'
+              ? `<span class="reporte-acciones"><button type="button" data-moderar="silenciar" data-id="${r.id}">Silenciar 24 h</button><button type="button" class="boton-texto" data-moderar="descartar" data-id="${r.id}">Descartar</button></span>`
+              : `<small>${ESTADO[r.estado]}</small>`
+          }</li>`,
+      )
+      .join('');
+    return `<p class="social-nota">Silenciar impide escribir en el chat y hace que sus reseñas no cuenten durante 24 h.</p><ul class="lista-reportes">${filas}</ul>`;
+  }
+
+  private async moderar(b: HTMLButtonElement): Promise<void> {
+    b.disabled = true;
+    try {
+      await this.s.api.moderar(b.dataset.id!, b.dataset.moderar as 'silenciar' | 'descartar');
+      this.reportes = (await this.s.api.moderacion()).reportes;
+      this.dibujar();
+    } catch (e) {
+      this.error((e as Error).message);
+      b.disabled = false;
+    }
   }
 
   private vistaRankings(): string {

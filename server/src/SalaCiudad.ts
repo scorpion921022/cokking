@@ -40,6 +40,10 @@ export class SalaCiudad extends Room {
       const p = this.paseantes.get(client.sessionId);
       const texto = String(m?.texto ?? '').replace(/\s+/g, ' ').trim().slice(0, CIUDAD.chat.maxCaracteres);
       if (!p || !texto) return;
+      if (SalaCiudad.almacen.silenciada(p.cuenta)) {
+        client.send('chat', { nombre: 'Moderación', texto: 'Tu cuenta está silenciada: no puedes escribir en el chat', t: Date.now() });
+        return;
+      }
       const ahora = Date.now();
       if (ahora - (this.ultimoChat.get(p.cuenta) ?? 0) < CIUDAD.chat.segundosEntreMensajes * 1000) return;
       this.ultimoChat.set(p.cuenta, ahora);
@@ -110,7 +114,9 @@ export class SalaCiudad extends Room {
   /** Estado de las parcelas: datos guardados + salas abiertas ahora mismo. */
   private async actualizarParcelas(avisar = false): Promise<void> {
     const salas = await matchMaker.query({ name: 'restaurante' });
-    this.parcelas = SalaCiudad.almacen.todos().map((f) => {
+    // Antiabuso: los restaurantes abandonados dejan la parcela para quien juega.
+    SalaCiudad.almacen.dormirInactivos(Date.now(), salas.map((s) => String(s.metadata?.restauranteId)));
+    this.parcelas = SalaCiudad.almacen.enCiudad().map((f) => {
       const viva = salas.find((s) => s.metadata?.restauranteId === f.id);
       const seBusca = SalaCiudad.almacen.ofertasDe(f.id).filter((o) => !o.a).map((o) => o.rol);
       return resumenPublico(f, viva?.metadata?.estado as string | undefined, seBusca);

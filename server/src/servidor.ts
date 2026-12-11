@@ -12,7 +12,23 @@ import { SalaRestaurante } from './SalaRestaurante';
 import { SalaTrabajo } from './SalaTrabajo';
 
 /** Juego compilado, API de cuentas y restaurantes y salas Colyseus en un solo puerto. */
-export type OpcionesServidor = { port: number; host: string; dataDir: string; clientDir: string };
+export type OpcionesServidor = {
+  port: number;
+  host: string;
+  dataDir: string;
+  clientDir: string;
+  /** Detrás de un proxy (Render): la IP del jugador llega en X-Forwarded-For. */
+  confiarProxy?: boolean;
+  /** Cuentas con acceso a la moderación (denuncias). */
+  admins?: string[];
+};
+
+/** Red del jugador para el antiabuso; null si juega en el propio equipo del servidor. */
+function redDe(req: Request): string | null {
+  const ip = String(req.ip ?? '').replace(/^::ffff:/, '');
+  if (!ip || ip === '::1' || ip.startsWith('127.')) return null;
+  return ip;
+}
 
 /** Arranca el servidor (juego, API y salas) y lo devuelve ya escuchando. */
 export async function crearServidor(o: OpcionesServidor): Promise<{ server: Server; almacen: Almacen }> {
@@ -20,6 +36,8 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
   SalaJuego.almacen = almacen;
   SalaCiudad.almacen = almacen;
   const CLIENT_DIR = o.clientDir;
+  const admins = new Set((o.admins ?? []).map((a) => a.trim().toLowerCase()).filter(Boolean));
+  const esAdmin = (cuenta: string | null) => Boolean(cuenta && admins.has(cuenta.toLowerCase()));
 
   function token(req: Request): string | undefined {
     const h = req.headers.authorization ?? '';
@@ -47,6 +65,7 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
   }
 
   function api(app: express.Application): void {
+    if (o.confiarProxy) app.set('trust proxy', true);
     app.use(express.json({ limit: '16kb' }));
     // El cliente de desarrollo (Vite, otro puerto) llama a la API: se permite cualquier origen,
     // la API no usa cookies (el token va en la cabecera).
@@ -70,6 +89,7 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
             res.status(401).json({ error: 'Inicia sesión otra vez' });
             return;
           }
+          if (cuenta) almacen.anotarConexion(cuenta, redDe(req));
           res.json(await fn(req, cuenta));
         } catch (e) {
           if (e instanceof ErrorJuego) res.status(400).json({ error: e.message });
@@ -81,8 +101,15 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
       };
 
     app.get('/api/estado', ruta(() => ({ ok: true, juego: 'Fogones Online', maxSocios: MAX_SOCIOS }), false));
-    app.post('/api/registro', ruta((req) => almacen.registrar(req.body?.nombre, req.body?.contrasena), false));
-    app.post('/api/entrar', ruta((req) => almacen.entrar(req.body?.nombre, req.body?.contrasena), false));
+    app.post('/api/registro', ruta((req) => almacen.registrar(req.body?.nombre, req.body?.contrasena, redDe(req)), false));
+    app.post(
+      '/api/entrar',
+      ruta((req) => {
+        const r = almacen.entrar(req.body?.nombre, req.body?.contrasena);
+        almacen.anotarConexion(r.nombre, redDe(req));
+        return r;
+      }, false),
+    );
     app.get(
       '/api/yo',
       ruta(async (_req, cuenta) => {
@@ -91,6 +118,8 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
         return {
           ...perfil,
           inspirado: perfil.inspiradoHasta > Date.now(),
+          admin: esAdmin(cuenta),
+          silenciada: almacen.silenciada(cuenta!),
           restaurantes: await resumenRestaurantes(cuenta!),
           trabajo: t ? { restauranteId: t.restaurante.id, restaurante: t.restaurante.nombre, ...t.contrato } : null,
         };
@@ -291,6 +320,29 @@ export async function crearServidor(o: OpcionesServidor): Promise<{ server: Serv
       ruta((req, cuenta) => {
         const r = almacen.unirse(cuenta!, req.body?.codigo);
         return { id: r.id, nombre: r.nombre };
+      }),
+    );
+
+    // Fase 7 (antiabuso): denuncias de jugadores y moderación.
+    app.post(
+      '/api/reportar',
+      ruta((req, cuenta) => {
+        const r = almacen.reportar(cuenta!, req.body ?? {});
+        return { ok: true, id: r.id };
+      }),
+    );
+    app.get(
+      '/api/moderacion',
+      ruta((_req, cuenta) => {
+        if (!esAdmin(cuenta)) throw new ErrorJuego('Solo la moderación puede ver esto');
+        return { reportes: almacen.listaReportes() };
+      }),
+    );
+    app.post(
+      '/api/moderacion/:id',
+      ruta((req, cuenta) => {
+        if (!esAdmin(cuenta)) throw new ErrorJuego('Solo la moderación puede hacer esto');
+        return almacen.moderar(String(req.params.id), req.body?.accion);
       }),
     );
 

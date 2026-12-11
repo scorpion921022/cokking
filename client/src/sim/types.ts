@@ -197,6 +197,8 @@ export type Resena = {
   /** Fase 4: reseña de un jugador (su nombre) y las pruebas que la justifican. */
   jugador?: string;
   evidencias?: string[];
+  /** Fase 7 (antiabuso): se ve pero no cuenta para la reputación (cuenta de la casa, repetida…). */
+  sinPeso?: boolean;
 };
 
 /** Lo que pasa en la jornada. `de` es la sesión del jugador en línea que lo provocó. */
