@@ -81,7 +81,9 @@ export class CameraRig {
 
   private calcularFoco(objetivo: THREE.Vector3): void {
     // Con zoom cercano sigue más al chef; alejado, encuadra todo el local.
-    const seguir = this.enCiudad ? 1 : this.vistaGeneral ? 0 : [0.75, this.escala > 1 ? 0.6 : 0.45, 0.15][this.zoomIndice];
+    let seguir = this.enCiudad ? 1 : this.vistaGeneral ? 0 : [0.75, this.escala > 1 ? 0.6 : 0.45, 0.15][this.zoomIndice];
+    // Fase 7 (móvil): en vertical no cabe el ancho del local, así que se sigue más al chef.
+    if (!this.vistaGeneral && this.camara.aspect < 0.8) seguir = Math.max(seguir, this.escala > 1 ? 0.9 : 0.7);
     this.focoObjetivo.copy(this.centroLocal).lerp(objetivo, seguir);
     this.focoObjetivo.y = 0.6;
   }
