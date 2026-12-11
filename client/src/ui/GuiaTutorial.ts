@@ -33,7 +33,32 @@ export class GuiaTutorial {
   mostrar(si: boolean): void {
     this.visible = si && !this.estado.terminado;
     this.raiz.hidden = !this.visible;
-    if (this.visible) this.dibujar();
+    if (this.visible) {
+      this.dibujar();
+      this.colocar();
+    }
+  }
+
+  /**
+   * Debajo de lo que haya arriba a la izquierda (placas del HUD y, en móvil en
+   * vertical, la barra del equipo que baja de línea), para no taparlo.
+   */
+  private colocado = 0;
+
+  colocar(): void {
+    // Se llama cada fotograma: medir el HUD solo dos veces por segundo.
+    const ahora = performance.now();
+    if (!this.visible || ahora - this.colocado < 500) return;
+    this.colocado = ahora;
+    const ancho = this.raiz.getBoundingClientRect().width || 300;
+    let abajo = 0;
+    for (const sel of ['#hud-izquierda', '#placa-equipo']) {
+      const e = document.querySelector<HTMLElement>(sel);
+      if (!e || e.hidden || !e.getClientRects().length) continue;
+      const r = e.getBoundingClientRect();
+      if (r.height && r.left < ancho + 20 && r.top < window.innerHeight / 2) abajo = Math.max(abajo, r.bottom);
+    }
+    if (abajo) this.raiz.style.top = `${Math.round(abajo + 10)}px`;
   }
 
   /** Empieza de cero (banco de pruebas). */

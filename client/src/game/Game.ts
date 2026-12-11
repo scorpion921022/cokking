@@ -472,6 +472,8 @@ export class Game {
     const mio = this.tutorialPruebas || (this.red?.rol === 'socio' && this.partida.dia <= 3);
     const ver = enCocina && mio && !this.tutorial.terminado;
     if (ver && this.jugador.velocidad.length() > 0.5) this.tutorial.evento('mover');
+    // El HUD de arriba puede cambiar de alto (barra del equipo, giro del móvil): se recoloca.
+    if (ver) this.tutorial.colocar();
     if (ver === this.tutorialVisible) return;
     this.tutorialVisible = ver;
     this.tutorial.mostrar(ver);
@@ -869,14 +871,31 @@ export class Game {
     this.el('#boton-calle').addEventListener('click', () => this.salirALaCalle());
     // El juego es en línea: sin servidor de Fogones no se puede jugar (salvo `?pruebas`).
     document.body.classList.toggle('modo-local', this.modoLocal);
-    void this.api.disponible().then((hay) => {
+    void this.buscarServidor(boton);
+  }
+
+  /**
+   * Busca el servidor de Fogones y no se rinde: en Render (plan gratuito) el servicio
+   * puede tardar casi un minuto en despertar, y en la LAN el servidor puede arrancar
+   * después de abrir la página. Mientras no conteste se muestra el cartel y se reintenta.
+   */
+  private async buscarServidor(boton: HTMLElement): Promise<void> {
+    if (this.modoLocal) return;
+    for (let intento = 0; ; intento += 1) {
+      const hay = await this.api.disponible();
       boton.hidden = !hay;
-      this.el('#sin-servidor').hidden = hay || this.modoLocal;
-      if (hay && this.vestibulo.hayInvitacion && this.fase === 'inicio') {
-        this.hud.mostrarInicio(false);
-        void this.vestibulo.abrir();
+      this.el('#sin-servidor').hidden = hay;
+      if (hay) {
+        if (this.vestibulo.hayInvitacion && this.fase === 'inicio') {
+          this.hud.mostrarInicio(false);
+          void this.vestibulo.abrir();
+        }
+        return;
       }
-    });
+      // Sitio estático sin servidor (no hay a quién preguntar): el cartel lo explica.
+      if (this.api.sinServidor) return;
+      await new Promise((ok) => setTimeout(ok, Math.min(10_000, 3_000 + intento * 1_000)));
+    }
   }
 
   private entrarEnEquipo(conexion: Conexion, b: Bienvenida): void {

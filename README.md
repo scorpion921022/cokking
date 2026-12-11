@@ -2,7 +2,33 @@
 
 Juego web de restaurante multijugador: cocina en tiempo real, gestión del local y una ciudad compartida con otros jugadores. El diseño completo está en [`docs/GDD-Fogones-Online.pdf`](docs/GDD-Fogones-Online.pdf).
 
-## Estado: Fase 6 – Bar y coctelería
+## Estado: Fase 7 – Pulido y lanzamiento
+
+![Logros](docs/capturas/fase7-social.png)
+
+Con la fase 7 el juego está completo según la hoja de ruta del GDD:
+
+- **Logros** (🏆): diez logros con barra de progreso, como *Sin quemar nada*, *Relámpago*, *Coctelero*, *Ave fénix* o *Buen vecino*. Cada uno paga una recompensa en euros a la cartera.
+- **Rankings semanales**: mejor reputación, más ingresos y más clientes de la ciudad. Se reinician cada lunes.
+- **Notificaciones**: avisos urgentes, informativos y de logro; bandeja 🔔 con globo de no leídos y aviso en el título de la pestaña; *¡Mesa N se va a ir!*, *Caja en peligro*, *Nueva licencia disponible*… También pueden llegar como notificaciones del navegador (HTTPS o `localhost`).
+- **Sonido y música**: nuevos efectos del bar y tres ambientes musicales procedurales (día, noche y ciudad), con volúmenes en ⚙️ Ajustes. No usa ningún fichero, así que funciona sin internet.
+- **Tutorial del primer día**: nueve pasos guiados (moverse, coger, cortar, emplatar, abrir, tomar nota, servir, cobrar y gestión), con textos táctiles en móvil.
+- **Móvil**: la cámara sigue al chef en vertical y el tutorial se coloca bajo el HUD sin tapar los controles.
+- **Antiabuso**:
+  - Las reseñas de jugadores pesan la mitad, no cuentan los tres primeros días ni repetidas, y tampoco si vienen de la red de un socio.
+  - Los socios y empleados no pueden comer en su propio restaurante.
+  - Como mucho 5 cuentas nuevas por red y día.
+  - El alquiler sube cada semana y las licencias tienen una cuota diaria.
+  - Denuncias ⚑ en el chat y en las reseñas, con moderación para las cuentas de `FOGONES_ADMIN`.
+  - Las parcelas de restaurantes abandonados quedan libres a los 30 días.
+
+Diseño y detalles: [`docs/fase-7-diseno.md`](docs/fase-7-diseno.md).
+
+| Tutorial | Rankings | Móvil |
+|---|---|---|
+| ![Tutorial](docs/capturas/fase7-tutorial.png) | ![Rankings](docs/capturas/fase7-rankings.png) | ![Móvil](docs/capturas/fase7-movil.png) |
+
+### Lo de la fase 6 (sigue igual)
 
 ![El bar de noche](docs/capturas/fase6-noche.png)
 
@@ -152,6 +178,17 @@ El juego no necesita internet para jugar: tras el `npm install` inicial todo se 
 En `server/`: `npm start` (servidor de juego y API, sirve `client/dist`), `npm run dev` (recarga al cambiar), `npm test` (Vitest), `npm run typecheck`.
 
 Si el navegador de Playwright ya está instalado en otra ruta, pásala con `PW_CHROMIUM_PATH=/ruta/a/chrome`.
+
+### Publicarlo en Render
+
+- Crea el servicio con **New → Blueprint** apuntando a este repositorio: lee `render.yaml` y monta un **Web Service** de Node que compila el cliente y arranca el servidor.
+- **No uses un Static Site.** Solo serviría la página, sin la API ni el multijugador, y el juego se quedaría en *Buscando el servidor de Fogones…*.
+- Para comprobar que funciona, abre `https://TU-APP.onrender.com/api/estado`: debe responder `{"ok":true,"juego":"Fogones Online",…}`.
+- En el plan gratuito el servicio se duerme y tarda hasta un minuto en despertar. La página sigue intentándolo sola hasta que contesta.
+- Variables opcionales:
+  - `FOGONES_ADMIN`: cuentas de moderación separadas por comas.
+  - `DATA_DIR`: carpeta de datos, con un disco persistente.
+  - La IP real del jugador (para el antiabuso) se lee de `X-Forwarded-For` automáticamente en Render (o con `TRUST_PROXY=1` detrás de otro proxy).
 
 ### Estructura de `client/src`
 

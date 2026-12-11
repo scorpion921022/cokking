@@ -60,16 +60,30 @@ export class Api {
     }
   }
 
+  /** La dirección contesta pero no es el servidor del juego (sitio estático). */
+  sinServidor = false;
+
   /** ¿Hay servidor? (si el juego se abrió como sitio estático, no). */
   async disponible(): Promise<boolean> {
     if (this.base === null) return false;
     // Dos intentos: con el juego arrancando, la primera respuesta puede tardar.
-    for (const espera of [4000, 8000]) {
+    for (const espera of [5000, 10000]) {
       try {
         const r = await fetch(`${this.url}/api/estado`, { signal: AbortSignal.timeout(espera) });
-        return r.ok && (await r.json()).ok === true;
+        if (r.status >= 500) continue; // Arrancando o despertando (Render): se reintenta.
+        let datos: { ok?: boolean; juego?: string } | null = null;
+        try {
+          datos = await r.json();
+        } catch (e) {
+          // Se cortó leyendo la respuesta (lenta): se reintenta. Si no es JSON, no es el servidor.
+          if ((e as Error).name === 'TimeoutError' || (e as Error).name === 'AbortError') continue;
+        }
+        const hay = r.ok && datos?.ok === true && datos?.juego === 'Fogones Online';
+        // Contesta, pero no es el servidor de Fogones (p. ej. un sitio estático): no sirve reintentar.
+        this.sinServidor = !hay;
+        return hay;
       } catch {
-        // Sin servidor (sitio estático) o lento: se reintenta una vez.
+        // Sin respuesta (sin red o lento): se reintenta.
       }
     }
     return false;

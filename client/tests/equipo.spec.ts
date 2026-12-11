@@ -69,7 +69,8 @@ test.describe('Jugar en equipo', () => {
     await expect(beto.locator('#panel-gestion')).toBeVisible();
     await beto.locator('#panel-gestion [data-accion="comprar"]:not([disabled])').first().click();
     await expect.poll(async () => (await diag(ana)).juego.dinero, { timeout: 10_000 }).toBeLessThan(caja);
-    expect((await diag(beto)).juego.dinero).toBe((await diag(ana)).juego.dinero);
+    const cajaAna = (await diag(ana)).juego.dinero;
+    await expect.poll(async () => (await diag(beto)).juego.dinero, { timeout: 5_000 }).toBe(cajaAna);
     await beto.keyboard.press('Escape');
 
     // Cualquiera abre el restaurante y los dos lo ven.
