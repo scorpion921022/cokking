@@ -7,7 +7,10 @@ import { escapar } from './Vestibulo';
  * la bandeja de avisos (campana). Se abre desde la placa del restaurante y
  * desde la calle.
  */
-export type Pestana = 'logros' | 'rankings' | 'avisos';
+export type Pestana = 'logros' | 'rankings' | 'avisos' | 'ajustes';
+
+/** Preferencias que se tocan desde la pestaña Ajustes. */
+export type Ajustes = { efectos: number; musica: number; navegador: boolean };
 
 export type ServiciosSocial = {
   api: Api;
@@ -15,9 +18,11 @@ export type ServiciosSocial = {
   bloquear: (si: boolean) => void;
   /** Restaurantes propios (para resaltarlos en los rankings). */
   mios: () => string[];
+  ajustes: () => Ajustes;
+  ajustar: (cambio: Partial<Ajustes>) => void;
 };
 
-const TITULOS: Record<Pestana, string> = { logros: 'Logros', rankings: 'Rankings de la semana', avisos: 'Avisos' };
+const TITULOS: Record<Pestana, string> = { logros: 'Logros', rankings: 'Rankings de la semana', avisos: 'Avisos', ajustes: 'Ajustes' };
 const FECHA = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' });
 const HORA = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -47,6 +52,14 @@ export class PanelSocial {
         this.s.bandeja.vaciar();
         this.dibujar();
       }
+    });
+    this.cuerpo.addEventListener('input', (e) => {
+      const i = e.target as HTMLInputElement;
+      if (i.dataset.ajuste === 'efectos' || i.dataset.ajuste === 'musica') this.s.ajustar({ [i.dataset.ajuste]: Number(i.value) / 100 });
+    });
+    this.cuerpo.addEventListener('change', (e) => {
+      const i = e.target as HTMLInputElement;
+      if (i.dataset.ajuste === 'navegador') void this.navegador(i.checked);
     });
     s.bandeja.alCambiar(() => {
       this.globos();
@@ -88,7 +101,13 @@ export class PanelSocial {
   private dibujar(): void {
     this.el('#social-titulo').textContent = TITULOS[this.pestana];
     for (const b of this.pantalla.querySelectorAll<HTMLElement>('[data-pestana]')) b.classList.toggle('activa', b.dataset.pestana === this.pestana);
-    this.cuerpo.innerHTML = this.pestana === 'logros' ? this.vistaLogros() : this.pestana === 'rankings' ? this.vistaRankings() : this.vistaAvisos();
+    const vistas: Record<Pestana, () => string> = {
+      logros: () => this.vistaLogros(),
+      rankings: () => this.vistaRankings(),
+      avisos: () => this.vistaAvisos(),
+      ajustes: () => this.vistaAjustes(),
+    };
+    this.cuerpo.innerHTML = vistas[this.pestana]();
   }
 
   private vistaLogros(): string {
@@ -136,6 +155,35 @@ export class PanelSocial {
       .map((e) => `<li class="aviso-guardado aviso-${e.nivel} ${e.leido ? '' : 'nuevo'}"><span>${escapar(e.texto)}</span><small>${HORA.format(e.t)}</small></li>`)
       .join('');
     return `<ul class="lista-avisos">${filas}</ul><button type="button" class="boton-texto" data-vaciar="1">Vaciar la bandeja</button>`;
+  }
+
+  private vistaAjustes(): string {
+    const a = this.s.ajustes();
+    const pct = (x: number) => Math.round(x * 100);
+    const sinPermiso = typeof Notification === 'undefined' || !window.isSecureContext;
+    return `<div class="ajustes">
+      <label>🔊 Efectos <input type="range" min="0" max="100" step="5" value="${pct(a.efectos)}" data-ajuste="efectos" aria-label="Volumen de los efectos" /></label>
+      <label>🎵 Música <input type="range" min="0" max="100" step="5" value="${pct(a.musica)}" data-ajuste="musica" aria-label="Volumen de la música" /></label>
+      <label class="ajuste-casilla"><input type="checkbox" data-ajuste="navegador" ${a.navegador ? 'checked' : ''} ${sinPermiso ? 'disabled' : ''} />
+        Avisarme con notificaciones del navegador cuando no esté mirando el juego</label>
+      <p class="social-nota">${
+        sinPermiso
+          ? 'El navegador solo permite notificaciones en <b>https</b> o en <b>localhost</b>. En la red local, el título de la pestaña muestra cuántos avisos tienes sin leer.'
+          : 'Te avisa de ofertas de trabajo, logros, invitaciones y despidos aunque estés en otra pestaña.'
+      }</p>
+    </div>`;
+  }
+
+  private async navegador(si: boolean): Promise<void> {
+    if (si && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+      const r = await Notification.requestPermission().catch(() => 'denied' as NotificationPermission);
+      if (r !== 'granted') {
+        this.error('El navegador no ha dado permiso para las notificaciones');
+        si = false;
+      }
+    }
+    this.s.ajustar({ navegador: si });
+    this.dibujar();
   }
 
   /** Número de avisos sin leer en las campanas y en el título de la pestaña del navegador. */

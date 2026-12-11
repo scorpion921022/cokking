@@ -2675,3 +2675,25 @@ body:has(.pantalla:not([hidden])) #pista-ciudad {
     font-size: 0.78rem;
   }
 }
+
+.ajustes {
+  display: grid;
+  gap: 12px;
+}
+
+.ajustes label {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  font-weight: 700;
+}
+
+.ajustes label.ajuste-casilla {
+  grid-template-columns: 24px 1fr;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.ajustes input[type='range'] {
+  accent-color: var(--acento);
+}

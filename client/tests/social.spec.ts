@@ -10,6 +10,8 @@ test.describe('Logros, rankings y avisos', () => {
   test.setTimeout(120_000);
 
   test('la campana guarda los avisos importantes y el panel muestra logros y rankings', async ({ page }) => {
+    const errores: string[] = [];
+    page.on('pageerror', (e) => errores.push(e.message));
     const sufijo = String(Date.now() % 100000);
     await page.goto(URL);
     await page.locator('#boton-equipo').click({ timeout: 15_000 });
@@ -52,6 +54,15 @@ test.describe('Logros, rankings y avisos', () => {
     await expect(page.locator('.ranking')).toHaveCount(3);
     await expect(page.locator('.social-nota')).toContainText('se reinicia cada lunes');
 
+    // Ajustes: los volúmenes se guardan en el navegador (la música ya suena: se pulsaron teclas).
+    await page.locator('#pantalla-social [data-pestana=ajustes]').click();
+    await page.locator('[data-ajuste=musica]').fill('0');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fogones-sonido') ?? '{}').musica)).toBe(0);
+    await page.locator('[data-ajuste=efectos]').fill('40');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fogones-sonido') ?? '{}').efectos)).toBe(0.4);
+    // En http://127.0.0.1 (contexto seguro) la casilla de notificaciones del navegador está disponible.
+    await expect(page.locator('[data-ajuste=navegador]')).toBeEnabled();
+
     // Mientras está abierto el chef no se mueve; con Esc se cierra.
     await page.keyboard.press('Escape');
     await expect(page.locator('#pantalla-social')).toBeHidden();
@@ -61,5 +72,6 @@ test.describe('Logros, rankings y avisos', () => {
     await expect(page.locator('#hud-ciudad')).toBeVisible({ timeout: 15_000 });
     await page.locator('#hud-ciudad [data-social=logros]').click();
     await expect(page.locator('#social-titulo')).toHaveText('Logros');
+    expect(errores).toEqual([]);
   });
 });

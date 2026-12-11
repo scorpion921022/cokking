@@ -20,7 +20,7 @@ import { DebugTools, type DebugTuning } from '../systems/DebugTools';
 import { Hud, chipsReceta, estrellas, nombreSitio } from '../ui/Hud';
 import { PanelGestion } from '../ui/PanelGestion';
 import { WorldOverlay, barra, colorPaciencia, medidorAgitado } from '../ui/WorldOverlay';
-import { Api, Conexion, type Bienvenida, type Destino, type RespuestaGestion } from '../net/Red';
+import { Api, Conexion, type Avisos, type Bienvenida, type Destino, type RespuestaGestion } from '../net/Red';
 import { CIUDAD } from '../sim/Ciudad';
 import { PanelSocial } from '../ui/PanelSocial';
 import { GuiaTutorial } from '../ui/GuiaTutorial';
@@ -106,8 +106,17 @@ export class Game {
   /** Fase 7: avisos que solo se dan una vez. */
   private readonly clientesAvisados = new Set<number>();
   private readonly visitantesVistos = new Set<string>();
+  private readonly ofertasNotificadas = new Set<string>();
   private licenciasVistas: string[] | null = null;
   private fotosRecibidas = 0;
+  /** Fase 7: notificaciones del navegador con la pestaña en segundo plano (opcional, GDD 14). */
+  private avisarNavegador = (() => {
+    try {
+      return localStorage.getItem('fogones-navegador') === '1';
+    } catch {
+      return false;
+    }
+  })();
   /** Dónde se vuelve a la calle al salir de un local (si se entró desde la ciudad). */
   private regreso: { x: number; z: number } | null = null;
   private saliendo = false;
@@ -243,6 +252,18 @@ export class Game {
         if (!si) this.canvas.focus();
       },
       mios: () => (this.red?.rol === 'socio' ? [this.red.restaurante.id] : []),
+      ajustes: () => ({ ...this.audio.ajustes, navegador: this.avisarNavegador }),
+      ajustar: (c) => {
+        if (c.efectos !== undefined || c.musica !== undefined) this.audio.ajustar(c);
+        if (c.navegador !== undefined) {
+          this.avisarNavegador = c.navegador;
+          try {
+            localStorage.setItem('fogones-navegador', c.navegador ? '1' : '');
+          } catch {
+            // Sin almacenamiento.
+          }
+        }
+      },
     });
     this.tutorial.alTerminar = () => this.hud.avisar('🎓 ¡Tutorial completado! Tus logros están en 🏆', 'logro', true);
     // Urgentes con sonido de alarma y logros con fanfarria (GDD 14).
@@ -428,6 +449,23 @@ export class Game {
     }
   }
 
+  /** Fase 7: con la pestaña oculta, lo importante sale como notificación del sistema. */
+  private notificarNavegador(a: Avisos): void {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const textos = [
+      ...a.noticias.map((n) => n.texto),
+      ...a.invitaciones.map((i) => `${i.de} te invita a ser socio de ${i.restaurante}`),
+      ...a.ofertas.filter((o) => !this.ofertasNotificadas.has(o.id)).map((o) => `${o.restaurante} te ofrece trabajo (${o.salario} €/día)`),
+    ];
+    for (const o of a.ofertas) this.ofertasNotificadas.add(o.id);
+    if (!textos.length) return;
+    try {
+      new Notification('Fogones Online', { body: textos.slice(0, 3).join('\n'), tag: 'fogones' });
+    } catch {
+      // Algunos navegadores solo las permiten desde un service worker.
+    }
+  }
+
   /** Fase 7: el tutorial sale en tu restaurante los primeros días hasta terminarlo. */
   private guiarTutorial(): void {
     const enCocina = this.fase === 'jugando' && !this.editando && !this.ciudad.activo;
@@ -582,6 +620,8 @@ export class Game {
     this.cameraRig.update(dt, foco ?? this.jugador.posicion, this.reducirMovimiento);
     this.seguirSol(null);
     this.ajustarNoche(dt);
+    // Fase 7: música según dónde se esté.
+    this.audio.ponerAmbiente(this.ciudad.activo ? 'ciudad' : this.fase !== 'jugando' ? 'ciudad' : this.sim.fase === 'noche' ? 'noche' : 'dia');
     this.publicarDiagnostico();
   }
 
@@ -1085,9 +1125,11 @@ export class Game {
     const vistas = new Set<string>();
     const caja = this.el('#invitaciones');
     const preguntar = async () => {
-      if (this.modoLocal || !this.api.sesion || document.hidden) return;
+      // En segundo plano solo se sigue preguntando si se quieren notificaciones del navegador.
+      if (this.modoLocal || !this.api.sesion || (document.hidden && !this.avisarNavegador)) return;
       try {
         const avisos = await this.api.avisos();
+        if (document.hidden) this.notificarNavegador(avisos);
         this.empleo.alAvisos(avisos);
         for (const inv of avisos.invitaciones) {
           if (vistas.has(inv.id)) continue;

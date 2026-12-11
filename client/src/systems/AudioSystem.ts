@@ -1,3 +1,5 @@
+import { Musica, type Ambiente } from './Musica';
+
 /**
  * Efectos sintetizados con Web Audio: sin archivos, cada evento de juego tiene
  * un sonido corto con algo de variación para que no canse al repetirse.
@@ -25,9 +27,17 @@ export type Sonido =
   | 'agitar'
   | 'licuadora';
 
+/** Volúmenes (0–1) que se guardan en el navegador. */
+export type AjustesSonido = { efectos: number; musica: number };
+const CLAVE_AJUSTES = 'fogones-sonido';
+
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private maestro: GainNode | null = null;
+  private salidaMusica: GainNode | null = null;
+  private musica: Musica | null = null;
+  private ambiente: Ambiente | null = null;
+  ajustes: AjustesSonido = AudioSystem.cargarAjustes();
   private ultimoCorte = 0;
   private ultimaAlerta = -10;
   private ultimoAgitado = 0;
@@ -49,14 +59,50 @@ export class AudioSystem {
     if (!Ctx) return;
     this.ctx = new Ctx();
     this.maestro = this.ctx.createGain();
-    this.maestro.gain.value = 0.6;
+    this.maestro.gain.value = this.ajustes.efectos;
     this.maestro.connect(this.ctx.destination);
+    this.salidaMusica = this.ctx.createGain();
+    this.salidaMusica.gain.value = this.ajustes.musica;
+    this.salidaMusica.connect(this.ctx.destination);
+    this.musica = new Musica(this.ctx, this.salidaMusica);
     await this.ctx.resume();
+    this.musica.poner(this.ajustes.musica > 0 ? this.ambiente : null);
+  }
+
+  /** Fase 7: música según dónde se esté (null: sin música). */
+  ponerAmbiente(a: Ambiente | null): void {
+    if (a === this.ambiente) return;
+    this.ambiente = a;
+    this.musica?.poner(this.ajustes.musica > 0 ? a : null);
+  }
+
+  /** Cambia los volúmenes y los guarda. */
+  ajustar(cambio: Partial<AjustesSonido>): void {
+    const limitar = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0));
+    this.ajustes = { efectos: limitar(cambio.efectos ?? this.ajustes.efectos), musica: limitar(cambio.musica ?? this.ajustes.musica) };
+    if (this.maestro) this.maestro.gain.value = this.ajustes.efectos;
+    if (this.salidaMusica) this.salidaMusica.gain.value = this.ajustes.musica;
+    this.musica?.poner(this.ajustes.musica > 0 ? this.ambiente : null);
+    try {
+      localStorage.setItem(CLAVE_AJUSTES, JSON.stringify(this.ajustes));
+    } catch {
+      // Sin almacenamiento: valen hasta recargar.
+    }
+  }
+
+  private static cargarAjustes(): AjustesSonido {
+    try {
+      const a = JSON.parse(localStorage.getItem(CLAVE_AJUSTES) ?? 'null') as AjustesSonido | null;
+      if (a && typeof a.efectos === 'number' && typeof a.musica === 'number') return a;
+    } catch {
+      // Valores por defecto.
+    }
+    return { efectos: 0.6, musica: 0.35 };
   }
 
   tocar(s: Sonido): void {
     const ctx = this.ctx;
-    if (!ctx || !this.maestro || ctx.state !== 'running' || this.silenciado) return;
+    if (!ctx || !this.maestro || ctx.state !== 'running' || this.silenciado || this.ajustes.efectos <= 0) return;
     const t = ctx.currentTime;
     const v = 1 + (Math.random() - 0.5) * 0.12; // variación cosmética, no afecta al juego
     switch (s) {
@@ -169,6 +215,7 @@ export class AudioSystem {
   }
 
   dispose(): void {
+    this.musica?.detener();
     void this.ctx?.close();
     this.ctx = null;
   }
