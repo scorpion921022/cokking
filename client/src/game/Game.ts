@@ -11,7 +11,7 @@ import { ajustarARejilla } from '../sim/Colocacion';
 import { disposeGeometrias, disposeMateriales } from '../render/materials';
 import { NOMBRE_INGREDIENTE, nombreBotellaItem, nombreObjeto, procesoDeCorte } from '../sim/items';
 import { licuadoAguado, puntoAgitado } from '../sim/Bar';
-import { CLAVE_GUARDADO, Partida } from '../sim/Partida';
+import { CLAVE_GUARDADO, Partida, type ResumenDia } from '../sim/Partida';
 import type { Restaurant } from '../sim/Restaurant';
 import type { Balance, Estacion, EventoJuego, Layout, Objeto, Proceso } from '../sim/types';
 import { AudioSystem, type Sonido } from '../systems/AudioSystem';
@@ -23,6 +23,7 @@ import { WorldOverlay, barra, colorPaciencia, medidorAgitado } from '../ui/World
 import { Api, Conexion, type Bienvenida, type Destino, type RespuestaGestion } from '../net/Red';
 import { CIUDAD } from '../sim/Ciudad';
 import { PanelSocial } from '../ui/PanelSocial';
+import { GuiaTutorial } from '../ui/GuiaTutorial';
 import { PanelEmpleo, nombreRol } from '../ui/PanelEmpleo';
 import { ModoCiudad } from './ModoCiudad';
 import { aplicarJornada, aplicarPartida } from '../sim/Espejo';
@@ -95,6 +96,18 @@ export class Game {
   /** Fase 5: tablón de empleo, ofertas y contratar jugadores. */
   private readonly empleo: PanelEmpleo;
   private readonly social: PanelSocial;
+  /** Fase 7: tutorial del primer día (en el banco de pruebas solo con el estado `tutorial`). */
+  private readonly tutorial = new GuiaTutorial(
+    !new URLSearchParams(window.location.search).has('pruebas'),
+    () => window.matchMedia('(pointer: coarse)').matches,
+  );
+  private tutorialPruebas = false;
+  private tutorialVisible = false;
+  /** Fase 7: avisos que solo se dan una vez. */
+  private readonly clientesAvisados = new Set<number>();
+  private readonly visitantesVistos = new Set<string>();
+  private licenciasVistas: string[] | null = null;
+  private fotosRecibidas = 0;
   /** Dónde se vuelve a la calle al salir de un local (si se entró desde la ciudad). */
   private regreso: { x: number; z: number } | null = null;
   private saliendo = false;
@@ -231,6 +244,7 @@ export class Game {
       },
       mios: () => (this.red?.rol === 'socio' ? [this.red.restaurante.id] : []),
     });
+    this.tutorial.alTerminar = () => this.hud.avisar('🎓 ¡Tutorial completado! Tus logros están en 🏆', 'logro', true);
     // Urgentes con sonido de alarma y logros con fanfarria (GDD 14).
     this.hud.alAvisar = (tipo) => {
       if (tipo === 'urgente') this.audio.tocar('alerta');
@@ -379,6 +393,63 @@ export class Game {
     else this.guardarPartida();
     this.hud.mostrarResumen(this.ultimoResumen, this.partida, stats);
     this.audio.tocar(this.ultimoResumen.quiebra ? 'enfado' : 'monedas');
+    this.avisosDelCierre(this.ultimoResumen);
+  }
+
+  /** Fase 7 (GDD 13–14): caja en peligro y licencias que se pueden comprar ya. */
+  private avisosDelCierre(r: ResumenDia): void {
+    if (!r.quiebra && r.cajaFinal < 0) {
+      this.hud.avisar('Caja en peligro: baja precios o reduce personal antes de que quiebre', 'urgente');
+    }
+    const disponibles = this.balance.licencias.filter((l) => this.partida.motivoLicencia(l.id) === null).map((l) => l.id);
+    const clave = this.red ? `fogones-licencias-${this.red.restaurante.id}` : null;
+    let vistas: string[] | null = null;
+    try {
+      vistas = clave ? (JSON.parse(localStorage.getItem(clave) ?? 'null') as string[] | null) : this.licenciasVistas;
+    } catch {
+      vistas = null;
+    }
+    // La primera vez solo se apunta lo que ya estaba disponible.
+    if (vistas) {
+      for (const id of disponibles) {
+        if (vistas.includes(id)) continue;
+        const l = this.balance.licencias.find((x) => x.id === id)!;
+        this.hud.avisar(`📜 Nueva licencia disponible: ${l.nombre}`, 'logro', true);
+      }
+    }
+    const nuevas = [...new Set([...(vistas ?? []), ...disponibles])];
+    this.licenciasVistas = nuevas;
+    if (clave) {
+      try {
+        localStorage.setItem(clave, JSON.stringify(nuevas));
+      } catch {
+        // Sin almacenamiento: se avisará otra vez.
+      }
+    }
+  }
+
+  /** Fase 7: el tutorial sale en tu restaurante los primeros días hasta terminarlo. */
+  private guiarTutorial(): void {
+    const enCocina = this.fase === 'jugando' && !this.editando && !this.ciudad.activo;
+    const mio = this.tutorialPruebas || (this.red?.rol === 'socio' && this.partida.dia <= 3);
+    const ver = enCocina && mio && !this.tutorial.terminado;
+    if (ver && this.jugador.velocidad.length() > 0.5) this.tutorial.evento('mover');
+    if (ver === this.tutorialVisible) return;
+    this.tutorialVisible = ver;
+    this.tutorial.mostrar(ver);
+  }
+
+  /** GDD 14 (urgente): cliente a punto de irse, una vez por cliente. */
+  private vigilarClientes(): void {
+    if (this.fase !== 'jugando' || this.red?.rol === 'cliente') return;
+    for (const c of this.sim.clientes) {
+      const espera = c.fase === 'cola' || c.fase === 'pidiendo' || c.fase === 'esperandoComida' || c.fase === 'esperandoCuenta';
+      if (!espera || c.enfadado || c.pacienciaMax <= 0 || this.clientesAvisados.has(c.id)) continue;
+      if (c.paciencia / c.pacienciaMax > 0.2) continue;
+      this.clientesAvisados.add(c.id);
+      const sitio = nombreSitio(this.sim, c.mesaId) || 'Un cliente de la cola';
+      this.hud.avisar(`¡${sitio} se va a ir! Atiéndelo ya`, 'urgente', false);
+    }
   }
 
   private alternarPanel(): void {
@@ -395,6 +466,7 @@ export class Game {
     this.input.soltarTodo();
     this.input.bloqueado = true;
     this.panel.abrir(this.partida);
+    this.tutorial.evento('gestion');
   }
 
   // ---------------------------------------------------------------------------
@@ -768,6 +840,7 @@ export class Game {
 
   private entrarEnEquipo(conexion: Conexion, b: Bienvenida): void {
     const s = b.instantanea;
+    this.fotosRecibidas = 0;
     this.red = {
       conexion,
       yo: b.yo,
@@ -1141,10 +1214,22 @@ export class Game {
         vistos.add(j.cuenta);
         const previo = red.socios.get(j.cuenta);
         if (previo) previo.datos = j;
-        else red.socios.set(j.cuenta, { datos: j, x: j.x, z: j.z });
+        else {
+          // GDD 14 (informativo): un jugador entró en tu restaurante. En la primera foto ya estaban dentro.
+          if (red.socios.size || this.fotosRecibidas > 0) this.hud.avisar(`${j.nombre} ha entrado en el restaurante`, 'info', true);
+          red.socios.set(j.cuenta, { datos: j, x: j.x, z: j.z });
+        }
       }
       for (const cuenta of red.socios.keys()) if (!vistos.has(cuenta)) red.socios.delete(cuenta);
       this.actualizarPlaca();
+      this.fotosRecibidas += 1;
+    }
+    if (s.visitantes && red.rol !== 'cliente') {
+      for (const v of s.visitantes) {
+        if (this.visitantesVistos.has(v.id)) continue;
+        this.visitantesVistos.add(v.id);
+        this.hud.avisar(`${v.nombre} ha venido a comer`, 'info', true);
+      }
     }
     if (s.visitantes) red.visita = s.visitantes.find((v) => v.id === red.yo) ?? red.visita;
     if (s.sala) this.aplicarSala(s.sala, completa);
@@ -1183,7 +1268,10 @@ export class Game {
     } else if (sala.resumen && sala.stats) {
       this.ultimoResumen = sala.resumen;
       this.hud.mostrarResumen(sala.resumen, this.partida, sala.stats);
-      if (antes !== sala.fase) this.audio.tocar(sala.resumen.quiebra ? 'enfado' : 'monedas');
+      if (antes !== sala.fase) {
+        this.audio.tocar(sala.resumen.quiebra ? 'enfado' : 'monedas');
+        if (red.rol === 'socio') this.avisosDelCierre(sala.resumen);
+      }
     } else if (sala.fase === 'quiebra') {
       this.salirDeEquipo('Ese restaurante ha quebrado');
     }
@@ -1336,6 +1424,7 @@ export class Game {
   }
 
   private alEvento(e: EventoJuego): void {
+    this.tutorial.evento(e);
     switch (e.tipo) {
       case 'coger':
         this.audio.tocar('coger');
@@ -1470,6 +1559,8 @@ export class Game {
     this.overlay.end();
     const objetivo = this.fase === 'jugando' && this.objetivoId ? this.sim.estacion(this.objetivoId) ?? null : null;
     this.hud.update(this.sim, this.partida, this.fase === 'jugando' ? this.pista() : '', objetivo);
+    this.vigilarClientes();
+    this.guiarTutorial();
   }
 
   /** Proceso automático que se está aplicando en una estación de cocción. */
@@ -1885,7 +1976,7 @@ export class Game {
         this.montarDia(this.fase !== 'inicio');
       },
       setState: (nombre: string) => {
-        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'licencias', 'personal', 'local', 'edicion', 'complete', 'bar', 'noche', 'barra'].includes(nombre)) {
+        if (!['inicio', 'preparacion', 'active-play', 'servicio', 'gestion', 'menu', 'licencias', 'personal', 'local', 'edicion', 'complete', 'bar', 'noche', 'barra', 'tutorial'].includes(nombre)) {
           throw new Error(`Estado de prueba desconocido: ${nombre}`);
         }
         this.guardar = false;
@@ -1927,6 +2018,8 @@ export class Game {
         }
         if (nombre === 'bar' || nombre === 'noche') this.prepararEscenaBar(nombre === 'noche');
         if (nombre === 'barra') this.prepararEscenaBar(false, false);
+        this.tutorialPruebas = nombre === 'tutorial';
+        if (this.tutorialPruebas) this.tutorial.reiniciar();
         if (nombre === 'complete') {
           (this.sim as unknown as { siguienteCliente: number }).siguienteCliente = Number.POSITIVE_INFINITY;
           // Un cliente bien servido y otro que se cansa de esperar.

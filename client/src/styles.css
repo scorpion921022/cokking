@@ -1996,7 +1996,7 @@ body.en-ciudad #boton-usar {
 @media (max-width: 720px) {
   .chat {
     bottom: auto;
-    top: calc(84px + env(safe-area-inset-top));
+    top: calc(118px + env(safe-area-inset-top));
     width: min(240px, 60vw);
   }
 
@@ -2604,4 +2604,74 @@ body:has(.pantalla:not([hidden])) #pista-ciudad {
 /* GDD 14: los informativos, en azul */
 .aviso-info {
   background: #dcebfb;
+}
+
+/* Fase 7: tutorial del primer día */
+.tutorial {
+  position: absolute;
+  top: calc(132px + env(safe-area-inset-top));
+  left: calc(14px + env(safe-area-inset-left));
+  width: min(300px, calc(100vw - 28px));
+  padding: 12px 14px 8px;
+  border-left: 5px solid var(--acento);
+  border-radius: 14px;
+  background: var(--papel);
+  box-shadow: var(--sombra);
+  pointer-events: auto;
+  animation: entrar 0.25s ease-out;
+}
+
+.tutorial[hidden] {
+  display: none;
+}
+
+.tutorial h3 {
+  margin: 2px 0 4px;
+  font-size: 1rem;
+}
+
+.tutorial p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+
+.tutorial kbd {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--crema);
+  font-size: 0.8rem;
+}
+
+.tutorial-puntos {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 2px;
+}
+
+.tutorial-puntos i {
+  width: 18px;
+  height: 5px;
+  border-radius: 99px;
+  background: #e2d6c0;
+}
+
+.tutorial-puntos i.hecho {
+  background: var(--verde);
+}
+
+.tutorial-puntos i.actual {
+  background: var(--acento);
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  .tutorial {
+    top: calc(118px + env(safe-area-inset-top));
+    width: min(240px, calc(100vw - 28px));
+    padding: 9px 11px 6px;
+  }
+
+  .tutorial p {
+    font-size: 0.78rem;
+  }
 }
